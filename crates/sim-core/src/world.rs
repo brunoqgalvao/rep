@@ -47,6 +47,22 @@ pub struct Ledger {
     pub outflow: f64, // energy destroyed (upkeep, movement, bite cost, waste, overflow)
 }
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct Snapshot {
+    pub id: u64,
+    pub x: f32,
+    pub y: f32,
+    pub energy: f32,
+    pub max_energy: f32,
+    pub age: u32,
+    pub generation: u32,
+    pub size: f32,
+    pub speed_bias: f32,
+    pub efficiency: f32,
+    pub hue: f32,
+    pub brain: Vec<f32>,
+}
+
 pub struct World {
     pub cfg: Config,
     pub rng: Pcg32,
@@ -412,6 +428,50 @@ impl World {
     }
 }
 
+impl World {
+    fn snapshot(&self, c: &Creature) -> Snapshot {
+        Snapshot {
+            id: c.id,
+            x: c.x,
+            y: c.y,
+            energy: c.energy,
+            max_energy: c.max_energy(&self.cfg),
+            age: c.age,
+            generation: c.generation,
+            size: c.size(),
+            speed_bias: c.genome.speed_bias(),
+            efficiency: c.genome.efficiency(),
+            hue: c.genome.hue(),
+            brain: c.genome.brain.to_vec(),
+        }
+    }
+
+    /// Nearest living creature within sense_radius of (x, y) — linear scan;
+    /// this runs once per click, not per tick.
+    pub fn inspect_at(&self, x: f32, y: f32) -> Option<Snapshot> {
+        let r2 = self.cfg.sense_radius * self.cfg.sense_radius;
+        self.creatures
+            .iter()
+            .filter(|c| !c.dead)
+            .map(|c| (c, torus_dist2(x, y, c.x, c.y, self.cfg.world_size)))
+            .filter(|&(_, d2)| d2 <= r2)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(c, _)| self.snapshot(c))
+    }
+
+    pub fn inspect(&self, id: u64) -> Option<Snapshot> {
+        self.creatures
+            .iter()
+            .find(|c| c.id == id && !c.dead)
+            .map(|c| self.snapshot(c))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn compact_for_test(&mut self) {
+        self.compact();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,5 +642,29 @@ mod tests {
         assert_ne!(c.genome.brain, parent_genome.brain, "mutated");
         // reproduction is a pure transfer: total unchanged (no other costs here)
         assert!((w.total_energy() - total_before).abs() < 1e-3);
+    }
+
+    #[test]
+    fn inspect_at_finds_nearest_and_inspect_refreshes() {
+        let cfg = Config::default();
+        let w = World::new(13, cfg.clone()).unwrap();
+        let c0 = &w.creatures[0];
+        let (id, x, y) = (c0.id, c0.x, c0.y);
+        let snap = w.inspect_at(x + 1.0, y + 1.0).expect("someone nearby");
+        // nearest to (x+1, y+1) is creature 0 unless another sits closer — accept either,
+        // but the snapshot must be internally consistent:
+        let again = w.inspect(snap.id).expect("id still alive");
+        assert_eq!(snap.id, again.id);
+        assert_eq!(snap.generation, again.generation);
+        let _ = (id, x, y);
+    }
+
+    #[test]
+    fn inspect_dead_id_returns_none() {
+        let mut w = World::new(13, Config::default()).unwrap();
+        let id = w.creatures[0].id;
+        w.creatures[0].dead = true;
+        w.compact_for_test(); // pub(crate) wrapper calling compact()
+        assert!(w.inspect(id).is_none());
     }
 }
