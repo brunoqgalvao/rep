@@ -27,13 +27,21 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
       }
       case "restart": {
         if (!sim) return;
+        // construct-then-swap: if the constructor throws (invalid config) the old
+        // sim stays referenced and valid instead of being freed then dangling.
+        const next = new Sim(msg.seed >>> 0, abundance);
         sim.free();
-        sim = new Sim(msg.seed >>> 0, abundance);
+        sim = next;
         post({ type: "ready", worldSize: sim.world_size() });
         break;
       }
       case "frame": {
-        if (!sim || !wasmMemory) return;
+        if (!sim || !wasmMemory) {
+          // no sim yet — hand the buffer straight back (filled:0) so main's pool
+          // stays at 2 and never shrinks into a deadlock.
+          post({ type: "frame", buffer: msg.buffer, filled: 0 }, [msg.buffer]);
+          return;
+        }
         sim.tick(msg.ticks);
         const len = sim.fill_render();
         // view over wasm memory AFTER fill_render (memory may have grown)
@@ -54,6 +62,17 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
         break;
     }
   } catch (e) {
+    // A frame that threw (e.g. sim panic in tick) still owns its transferred
+    // buffer — return it (filled:0) so the pool survives, then report the error.
+    // Guard the return in its own try: if we already posted the buffer it's
+    // detached and re-transfer would throw.
+    if (msg.type === "frame") {
+      try {
+        post({ type: "frame", buffer: msg.buffer, filled: 0 }, [msg.buffer]);
+      } catch {
+        /* buffer already handed back or detached — nothing to recover */
+      }
+    }
     fail(e);
   }
 };

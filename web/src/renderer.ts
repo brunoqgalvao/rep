@@ -184,12 +184,17 @@ export class Renderer {
     this.worldSize = size;
   }
 
-  resize(w: number, h: number): void {
-    this.width = w;
-    this.height = h;
-    this.canvas.width = w;
-    this.canvas.height = h;
-    this.gl.viewport(0, 0, w, h);
+  resize(cssW: number, cssH: number): void {
+    // Keep shader/camera math in CSS px (u_viewport, zoom = CSS px/world), but
+    // give the drawing buffer a DPR-scaled backing store so retina stays crisp.
+    // clip = px_css / (0.5 * cssViewport) maps correctly onto the larger
+    // gl.viewport, so these two changes must land together.
+    const dpr = window.devicePixelRatio || 1;
+    this.width = cssW;
+    this.height = cssH;
+    this.canvas.width = Math.round(cssW * dpr);
+    this.canvas.height = Math.round(cssH * dpr);
+    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
   }
 
   /** Upload + draw one frame straight from the protocol buffer views. */
