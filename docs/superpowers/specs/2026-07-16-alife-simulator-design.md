@@ -36,20 +36,33 @@ Three layers, one direction of data flow:
   dependency; compiles and tests natively with `cargo test`.
 - **`crates/sim-wasm`** — thin `wasm-bindgen` shim over sim-core:
   `new(seed, config)`, `tick(n)`, `write_render_state(&mut [u8])`,
-  `inspect(creature_id)`, config setters. No logic beyond marshalling.
+  `inspect_at(x, y)` (nearest-creature lookup in world coordinates, returns a
+  snapshot including the creature's id), `inspect(id)` (refresh a known
+  creature; returns null once it is dead), config setters. No logic beyond
+  marshalling. Creature ids are monotonically increasing u64s — stable for a
+  creature's lifetime and never reused.
 - **`web/`** — Vite + TypeScript app.
-  - **Worker** (`sim.worker.ts`): owns the WASM instance; runs the sim loop;
-    each animation-frame request copies render state into one of two
-    pre-allocated ArrayBuffers and posts it to the main thread as a
-    transferable (zero-copy move, double-buffered; main thread returns the
-    spent buffer). Speed multiplier = ticks per posted frame.
+  - **Worker** (`sim.worker.ts`): owns the WASM instance. Frame pacing is
+    driven by the main thread (workers have no `requestAnimationFrame`): each
+    rAF, the main thread posts the buffer it just finished drawing back to the
+    worker as a transferable, with a request to run K ticks (K = speed
+    multiplier) and fill it. The worker ticks, writes render state, and posts
+    the buffer back. Two pre-allocated ArrayBuffers circulate, so the renderer
+    always holds one to draw while the other is in flight — ownership transfer
+    is the back-pressure: if the machine can't keep up, frames arrive late and
+    the effective speed drops, but sim correctness never depends on wall
+    clock.
   - **Renderer** (`renderer.ts`): WebGL2, instanced drawing. Creatures are
     oriented triangles (one instanced draw call), food is instanced dots
     (second draw call). Color from heritable hue; brightness from energy.
     Pan/zoom camera (wheel + drag).
   - **UI** (`ui.ts` + minimal DOM): play/pause, speed multiplier (1×–64×),
     seed + restart, food-abundance slider, population sparkline,
-    click-to-inspect panel.
+    click-to-inspect panel. A click maps screen → world coordinates and calls
+    `inspect_at`; the panel shows id, generation, age, energy, body genes
+    (size, speed bias, metabolic efficiency, hue), and brain weights, and
+    refreshes each frame via `inspect(id)` until the creature dies ("died"
+    state shown, panel stays until dismissed).
 
 ### Render buffer protocol
 
@@ -72,7 +85,8 @@ defaults in one Rust module (`config.rs`) so tuning is one-file.
   spawns in ~12 gaussian patches that drift slowly; total food regrowth per
   tick is capped, so booms cause famines.
 - **Energy**: the only currency. Metabolism cost per tick scales with body
-  size; movement cost scales with thrust × size; biting costs a flat amount.
+  size; movement cost scales with thrust × size; biting costs a flat amount
+  (dissipated, i.e. it leaves the system).
   Eating food or prey transfers energy in. Energy ≤ 0 → death; corpse drops
   a food item worth a fraction of the creature's size. Energy above a
   reproduction threshold → asexual reproduction: child gets half the parent's
@@ -110,8 +124,8 @@ defaults in one Rust module (`config.rs`) so tuning is one-file.
 - **Rust (`cargo test`, the serious suite)**
   - Determinism: same seed + config ⇒ identical state hash after 10,000 ticks.
   - Energy conservation: energy entering (food growth) minus energy leaving
-    (metabolism, movement, deaths without corpse recovery) equals ΔΣ energy
-    within float tolerance.
+    (metabolism, movement, bite costs, deaths without corpse recovery) equals
+    ΔΣ energy within float tolerance.
   - Reproduction: child + parent energy sums correctly; genome differs by
     mutation only.
   - Spatial hash: neighbor queries equal brute-force results on random worlds.
@@ -124,6 +138,8 @@ defaults in one Rust module (`config.rs`) so tuning is one-file.
 
 - WASM panic → `console_error_panic_hook` + worker posts an error message;
   UI shows a "sim crashed — restart?" banner instead of freezing silently.
+- WASM instantiation failure or missing WebGL2 support → static error banner
+  explaining what's unsupported (no silent blank page).
 - Config values validated at init (rejects NaN/negative/zero-size worlds).
 - Extinction handled as a first-class outcome (banner + restart offer).
 
