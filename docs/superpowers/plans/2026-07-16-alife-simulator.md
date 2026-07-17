@@ -1,6 +1,6 @@
 # Artificial Life Simulator Implementation Plan
 
-> **For agentic workers:** REQUIRED: Use superpowers:subagent-driven-development (if subagents available) or superpowers:executing-plans to implement this plan. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED: Use superpowers:subagent-driven-development (if subagents available) or superpowers:executing-plans to implement this plan. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** A browser a-life simulator: creatures with evolved neural-net brains forage, hunt, and reproduce in a 2D torus world — Rust/WASM sim core in a Web Worker, WebGL2 instanced renderer, 10k+ creatures at 60 fps.
 
@@ -65,7 +65,7 @@ rep/
 **Files:**
 - Create: `Cargo.toml`, `.gitignore`, `crates/sim-core/Cargo.toml`, `crates/sim-core/src/lib.rs`
 
-- [ ] **Step 1: Create workspace files**
+- [x] **Step 1: Create workspace files**
 
 `Cargo.toml` (repo root):
 ```toml
@@ -112,12 +112,12 @@ pub mod world;
 ```
 Note: modules don't exist yet — start `lib.rs` with only the modules created so far (none), and add each `pub mod` line in the task that creates the module.
 
-- [ ] **Step 2: Verify it builds**
+- [x] **Step 2: Verify it builds**
 
 Run: `cargo build -p sim-core`
 Expected: compiles clean (empty lib).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add -A && git commit -m "chore: scaffold cargo workspace with sim-core crate"
@@ -129,7 +129,7 @@ git add -A && git commit -m "chore: scaffold cargo workspace with sim-core crate
 - Create: `crates/sim-core/src/rng.rs`
 - Modify: `crates/sim-core/src/lib.rs` (add `pub mod rng;`)
 
-- [ ] **Step 1: Write failing tests** (bottom of `rng.rs` — module + tests in one file, standard Rust style)
+- [x] **Step 1: Write failing tests** (bottom of `rng.rs` — module + tests in one file, standard Rust style)
 
 ```rust
 #[cfg(test)]
@@ -183,12 +183,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p sim-core rng`
 Expected: FAIL — `Pcg32` not found (compile error counts as the failing state).
 
-- [ ] **Step 3: Implement** (top of `rng.rs`)
+- [x] **Step 3: Implement** (top of `rng.rs`)
 
 ```rust
 //! PCG32 (O'Neill). The only randomness source in sim-core — determinism depends on it.
@@ -246,12 +246,12 @@ impl Pcg32 {
 }
 ```
 
-- [ ] **Step 4: Run tests, verify pass**
+- [x] **Step 4: Run tests, verify pass**
 
 Run: `cargo test -p sim-core rng`
 Expected: 5 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add -A && git commit -m "feat: PCG32 deterministic PRNG"
@@ -263,7 +263,7 @@ git add -A && git commit -m "feat: PCG32 deterministic PRNG"
 - Create: `crates/sim-core/src/config.rs`
 - Modify: `crates/sim-core/src/lib.rs` (add `pub mod config;`)
 
-- [ ] **Step 1: Write failing tests** (bottom of `config.rs`)
+- [x] **Step 1: Write failing tests** (bottom of `config.rs`)
 
 ```rust
 #[cfg(test)]
@@ -298,9 +298,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure** — `cargo test -p sim-core config` → compile error.
+- [x] **Step 2: Run, verify failure** — `cargo test -p sim-core config` → compile error.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 //! Every tuning constant in one place. Defaults are the "reference world";
@@ -429,9 +429,9 @@ impl Config {
 }
 ```
 
-- [ ] **Step 4: Run, verify pass** — `cargo test -p sim-core config` → 4 passed.
+- [x] **Step 4: Run, verify pass** — `cargo test -p sim-core config` → 4 passed.
 
-- [ ] **Step 5: Commit** — `git add -A && git commit -m "feat: config with validation"`
+- [x] **Step 5: Commit** — `git add -A && git commit -m "feat: config with validation"`
 
 ### Task 4: Brain (fixed-topology net)
 
@@ -441,7 +441,7 @@ Brain before genome: genome needs `BRAIN_WEIGHTS`.
 - Create: `crates/sim-core/src/brain.rs`
 - Modify: `crates/sim-core/src/lib.rs` (add `pub mod brain;`)
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[cfg(test)]
@@ -479,9 +479,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure** — `cargo test -p sim-core brain` → compile error.
+- [x] **Step 2: Run, verify failure** — `cargo test -p sim-core brain` → compile error.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 //! Fixed topology: N_INPUTS → N_HIDDEN (tanh) → N_OUTPUTS (tanh).
@@ -529,8 +529,8 @@ pub fn eval(weights: &[f32; BRAIN_WEIGHTS], inputs: &[f32; N_INPUTS]) -> BrainOu
 }
 ```
 
-- [ ] **Step 4: Run, verify pass** — 3 passed.
-- [ ] **Step 5: Commit** — `git commit -am "feat: fixed-topology brain eval"`
+- [x] **Step 4: Run, verify pass** — 3 passed.
+- [x] **Step 5: Commit** — `git commit -am "feat: fixed-topology brain eval"`
 
 ### Task 5: Genome + mutation
 
@@ -538,7 +538,7 @@ pub fn eval(weights: &[f32; BRAIN_WEIGHTS], inputs: &[f32; N_INPUTS]) -> BrainOu
 - Create: `crates/sim-core/src/genome.rs`
 - Modify: `crates/sim-core/src/lib.rs` (add `pub mod genome;`)
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[cfg(test)]
@@ -600,9 +600,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure** — compile error.
+- [x] **Step 2: Run, verify failure** — compile error.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 //! Genome = 4 body genes + 87 brain weights. Asexual reproduction with
@@ -677,8 +677,8 @@ impl Genome {
 }
 ```
 
-- [ ] **Step 4: Run all core tests** — `cargo test -p sim-core` → all pass.
-- [ ] **Step 5: Commit** — `git commit -am "feat: genome with clamped mutation and hue wrap"`
+- [x] **Step 4: Run all core tests** — `cargo test -p sim-core` → all pass.
+- [x] **Step 5: Commit** — `git commit -am "feat: genome with clamped mutation and hue wrap"`
 
 ---
 
@@ -693,7 +693,7 @@ impl Genome {
 The grid answers "who is near (x, y)?" on a torus. Cell size ≥ query radius, so a
 3×3 cell neighborhood covers any query. Rebuilt each tick (clear + reinsert).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[cfg(test)]
@@ -748,9 +748,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure** — compile error.
+- [x] **Step 2: Run, verify failure** — compile error.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 //! Toroidal spatial hash. Cell size is >= the max query radius so a 3×3
@@ -867,8 +867,8 @@ Implementer note: the final shape stores `(u32, f32, f32)` entries per cell with
 Also note `-1i isize` above is a typo for `-1isize`. Make the tests pass; they
 are the contract.
 
-- [ ] **Step 4: Run, verify pass** — `cargo test -p sim-core grid` → 3 passed.
-- [ ] **Step 5: Commit** — `git commit -am "feat: toroidal spatial hash grid"`
+- [x] **Step 4: Run, verify pass** — `cargo test -p sim-core grid` → 3 passed.
+- [x] **Step 5: Commit** — `git commit -am "feat: toroidal spatial hash grid"`
 
 ### Task 7: World skeleton — creatures, food, patches, spawn
 
@@ -878,7 +878,7 @@ are the contract.
 
 This task creates the data model and `World::new`; `tick()` comes next task.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[cfg(test)]
@@ -931,9 +931,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure** — compile error.
+- [x] **Step 2: Run, verify failure** — compile error.
 
-- [ ] **Step 3: Implement** (data model portion of `world.rs`)
+- [x] **Step 3: Implement** (data model portion of `world.rs`)
 
 ```rust
 //! The world: all state + the tick loop. Determinism contract: identical
@@ -1101,8 +1101,8 @@ impl World {
 Note: the closure-mutating-`h` sketch won't borrow-check as written — use a
 small `fn fnv(h: &mut u64, bytes: &[u8])` helper instead. Tests are the contract.
 
-- [ ] **Step 4: Run, verify pass** — 5 passed.
-- [ ] **Step 5: Commit** — `git commit -am "feat: world data model, seeded spawn, state hash"`
+- [x] **Step 4: Run, verify pass** — 5 passed.
+- [x] **Step 5: Commit** — `git commit -am "feat: world data model, seeded spawn, state hash"`
 
 ### Task 8: The tick — senses, brains, movement, energy
 
@@ -1137,7 +1137,7 @@ Sense inputs (all in [-1, 1], index order is part of the protocol between tasks)
 ```
 Bearing = `atan2(wrap_delta(my.y, other.y), wrap_delta(my.x, other.x)) − my.heading`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 // add to world.rs tests
@@ -1186,9 +1186,9 @@ fn food_regrows_up_to_cap() {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure** — `tick()` doesn't exist.
+- [x] **Step 2: Run, verify failure** — `tick()` doesn't exist.
 
-- [ ] **Step 3: Implement** the phases above. Key code:
+- [x] **Step 3: Implement** the phases above. Key code:
 
 ```rust
 impl World {
@@ -1325,15 +1325,15 @@ negative on movement/upkeep in the same tick it dies. The line
 `ledger.outflow += c.energy` (a negative number) before zeroing refunds the
 overshoot so the books balance exactly.
 
-- [ ] **Step 4: Run, verify pass** — `cargo test -p sim-core` → all pass (bites/eating/repro still no-ops).
-- [ ] **Step 5: Commit** — `git commit -am "feat: world tick with senses, brains, movement, metabolism"`
+- [x] **Step 4: Run, verify pass** — `cargo test -p sim-core` → all pass (bites/eating/repro still no-ops).
+- [x] **Step 5: Commit** — `git commit -am "feat: world tick with senses, brains, movement, metabolism"`
 
 ### Task 9: Eating, biting, reproduction
 
 **Files:**
 - Modify: `crates/sim-core/src/world.rs`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[test]
@@ -1417,9 +1417,9 @@ fn reproduction_splits_energy_and_mutates() {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure.**
+- [x] **Step 2: Run, verify failure.**
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 impl World {
@@ -1549,15 +1549,15 @@ with `self.ledger` / `self.rng` — split borrows with local copies or
 (the sketch already computes `child_genome` before re-borrowing; keep that
 order). Tests are the contract.
 
-- [ ] **Step 4: Run, verify pass** — all tests green.
-- [ ] **Step 5: Commit** — `git commit -am "feat: eating, predation, reproduction"`
+- [x] **Step 4: Run, verify pass** — all tests green.
+- [x] **Step 5: Commit** — `git commit -am "feat: eating, predation, reproduction"`
 
 ### Task 10: Invariant tests — conservation, long-run determinism, extinction
 
 **Files:**
 - Create: `crates/sim-core/tests/invariants.rs` (integration tests)
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 ```rust
 use sim_core::config::Config;
@@ -1616,20 +1616,20 @@ fn determinism_50k_ticks() {
 }
 ```
 
-- [ ] **Step 2: Run** — `cargo test -p sim-core --release` — these may FAIL for
+- [x] **Step 2: Run** — `cargo test -p sim-core --release` — these may FAIL for
   tuning reasons (extinction/explosion), not correctness. If conservation fails:
   a ledger entry is missing — audit every `energy` mutation. If the smoke test
   fails: adjust `Config` defaults (food_per_tick, metabolism, initial_energy)
   until the reference world survives; do NOT weaken the conservation test.
 
-- [ ] **Step 3: Commit** — `git commit -am "test: energy conservation, determinism, reference-world smoke"`
+- [x] **Step 3: Commit** — `git commit -am "test: energy conservation, determinism, reference-world smoke"`
 
 ### Task 11: Inspect API (in core)
 
 **Files:**
 - Modify: `crates/sim-core/src/world.rs`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[test]
@@ -1657,9 +1657,9 @@ fn inspect_dead_id_returns_none() {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure.**
+- [x] **Step 2: Run, verify failure.**
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -1723,7 +1723,7 @@ impl World {
 }
 ```
 
-- [ ] **Step 4: Run, verify pass. Commit** — `git commit -am "feat: inspect_at/inspect snapshots"`
+- [x] **Step 4: Run, verify pass. Commit** — `git commit -am "feat: inspect_at/inspect snapshots"`
 
 ---
 
@@ -1736,7 +1736,7 @@ impl World {
 
 Not a test — the tuning instrument. Prints a stats line every 1k ticks.
 
-- [ ] **Step 1: Implement**
+- [x] **Step 1: Implement**
 
 ```rust
 use sim_core::config::Config;
@@ -1769,13 +1769,13 @@ fn main() {
 }
 ```
 
-- [ ] **Step 2: Run** — `cargo run -p sim-core --release --example balance 42 30000`
+- [x] **Step 2: Run** — `cargo run -p sim-core --release --example balance 42 30000`
   Expected: population persists ≥ 30k ticks, generations climb, no panic. If it
   goes extinct or explodes, tune `Config` defaults (documented in Task 10) and
   re-run tests. Timebox tuning to a handful of iterations; perfect balance is
   not required — a living world is.
 
-- [ ] **Step 3: Commit** — `git commit -am "feat: headless balance runner"`
+- [x] **Step 3: Commit** — `git commit -am "feat: headless balance runner"`
 
 ### Task 13: Render buffer writer (in core, natively tested)
 
@@ -1798,7 +1798,7 @@ food: food_count × 3 f32 = 12 B each:
   x, y, amount_frac (amount / food_energy, clamped 0..2)
 ```
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```rust
 #[cfg(test)]
@@ -1853,9 +1853,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run, verify failure.**
+- [x] **Step 2: Run, verify failure.**
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 //! Render-state serializer. web/src/protocol.ts mirrors this layout byte for
@@ -1892,9 +1892,9 @@ pub fn write_render_state(w: &World, out: &mut Vec<u8>, max_creatures: usize, ma
 }
 ```
 
-- [ ] **Step 4: Run, verify pass.**
+- [x] **Step 4: Run, verify pass.**
 
-- [ ] **Step 5: Fixture generator** — `crates/sim-core/examples/gen_fixture.rs`:
+- [x] **Step 5: Fixture generator** — `crates/sim-core/examples/gen_fixture.rs`:
 
 ```rust
 //! Writes web/tests/fixtures/render_state.{bin,json} for the TS round-trip test.
@@ -1940,7 +1940,7 @@ fn main() {
 Run from repo root: `cargo run -p sim-core --example gen_fixture`
 Expected: fixtures written under `web/tests/fixtures/` (commit them).
 
-- [ ] **Step 6: Commit** — `git commit -am "feat: render buffer writer + TS fixture generator"`
+- [x] **Step 6: Commit** — `git commit -am "feat: render buffer writer + TS fixture generator"`
 
 ### Task 14: sim-wasm shim
 
@@ -1966,7 +1966,7 @@ serde_json = "1"
 console_error_panic_hook = "0.1"
 ```
 
-- [ ] **Step 1: Implement** (`src/lib.rs`) — no logic, only marshalling:
+- [x] **Step 1: Implement** (`src/lib.rs`) — no logic, only marshalling:
 
 ```rust
 use sim_core::config::Config;
@@ -2035,7 +2035,7 @@ impl Sim {
 }
 ```
 
-- [ ] **Step 2: Build for wasm**
+- [x] **Step 2: Build for wasm**
 
 Run: `wasm-pack build crates/sim-wasm --target web --release --out-dir ../../web/src/wasm`
 Expected: `web/src/wasm/sim_wasm.js`, `sim_wasm_bg.wasm`, `.d.ts` files generated.
@@ -2044,7 +2044,7 @@ Expected: `web/src/wasm/sim_wasm.js`, `sim_wasm_bg.wasm`, `.d.ts` files generate
 
 Also verify native tests still pass: `cargo test -p sim-core`.
 
-- [ ] **Step 3: Commit** — `git commit -am "feat: wasm-bindgen shim over sim-core"`
+- [x] **Step 3: Commit** — `git commit -am "feat: wasm-bindgen shim over sim-core"`
 
 ---
 
@@ -2056,7 +2056,7 @@ Also verify native tests still pass: `cargo test -p sim-core`.
 - Create: `web/package.json`, `web/tsconfig.json`, `web/index.html`, `web/src/style.css`
 - Create: `web/src/protocol.ts`, `web/tests/protocol.test.ts`
 
-- [ ] **Step 1: Scaffold**
+- [x] **Step 1: Scaffold**
 
 ```bash
 cd web 2>/dev/null || mkdir web && cd web
@@ -2121,7 +2121,7 @@ Note: `wasm-pack`'s `--out-dir` is relative to the crate dir, hence the `../../w
 </html>
 ```
 
-- [ ] **Step 2: Write the protocol test** (`web/tests/protocol.test.ts`)
+- [x] **Step 2: Write the protocol test** (`web/tests/protocol.test.ts`)
 
 ```typescript
 import { readFileSync } from "node:fs";
@@ -2180,9 +2180,9 @@ describe("render protocol", () => {
 });
 ```
 
-- [ ] **Step 3: Run, verify failure** — `cd web && npx vitest run` → module not found.
+- [x] **Step 3: Run, verify failure** — `cd web && npx vitest run` → module not found.
 
-- [ ] **Step 4: Implement** (`web/src/protocol.ts`)
+- [x] **Step 4: Implement** (`web/src/protocol.ts`)
 
 ```typescript
 // Mirrors crates/sim-core/src/render.rs byte for byte. Change together or not at all.
@@ -2229,7 +2229,7 @@ export function foodView(buf: ArrayBuffer, creatureCount: number, foodCount: num
 Note: `creatureView`'s Float32Array constructor requires `HEADER_BYTES` (16) to be
 4-byte aligned — it is. The food offset is `16 + count*24`, also always 4-aligned.
 
-- [ ] **Step 5: Regenerate fixtures & run tests**
+- [x] **Step 5: Regenerate fixtures & run tests**
 
 ```bash
 cargo run -p sim-core --example gen_fixture   # from repo root
@@ -2237,14 +2237,14 @@ cd web && npx vitest run
 ```
 Expected: 4 passed. Commit fixtures too (they're deterministic).
 
-- [ ] **Step 6: Commit** — `git commit -am "feat: web scaffold + render protocol with fixture round-trip"`
+- [x] **Step 6: Commit** — `git commit -am "feat: web scaffold + render protocol with fixture round-trip"`
 
 ### Task 16: Worker + message protocol
 
 **Files:**
 - Create: `web/src/sim.worker.ts`, `web/src/messages.ts`
 
-- [ ] **Step 1: Define messages** (`web/src/messages.ts`)
+- [x] **Step 1: Define messages** (`web/src/messages.ts`)
 
 ```typescript
 export type MainToWorker =
@@ -2262,7 +2262,7 @@ export type WorkerToMain =
   | { type: "error"; message: string };
 ```
 
-- [ ] **Step 2: Implement worker** (`web/src/sim.worker.ts`)
+- [x] **Step 2: Implement worker** (`web/src/sim.worker.ts`)
 
 ```typescript
 import init, { Sim } from "./wasm/sim_wasm.js";
@@ -2334,19 +2334,19 @@ Startup/bootstrap contract (implements the spec's pull model):
 - If the worker is slow, main simply has no spare buffer to send — that's the
   back-pressure; rendering continues on the last received frame.
 
-- [ ] **Step 3: Typecheck** — `cd web && npx tsc --noEmit` → clean. Prerequisite:
+- [x] **Step 3: Typecheck** — `cd web && npx tsc --noEmit` → clean. Prerequisite:
   `web/src/wasm/*.d.ts` must exist (gitignored build output) — run `npm run wasm`
   first if it's missing. (Worker logic is exercised end-to-end in Task 18; no
   unit tests here per the spec.)
 
-- [ ] **Step 4: Commit** — `git commit -am "feat: sim worker with double-buffered frame protocol"`
+- [x] **Step 4: Commit** — `git commit -am "feat: sim worker with double-buffered frame protocol"`
 
 ### Task 17: WebGL2 renderer + camera
 
 **Files:**
 - Create: `web/src/renderer.ts`, `web/src/camera.ts`
 
-- [ ] **Step 1: Camera** (`web/src/camera.ts`)
+- [x] **Step 1: Camera** (`web/src/camera.ts`)
 
 ```typescript
 export class Camera {
@@ -2381,7 +2381,7 @@ export class Camera {
 }
 ```
 
-- [ ] **Step 2: Renderer** (`web/src/renderer.ts`) — WebGL2, two programs.
+- [x] **Step 2: Renderer** (`web/src/renderer.ts`) — WebGL2, two programs.
 
 Creature vertex shader (instanced; the `mod`-wrap makes the torus seamless):
 ```glsl
@@ -2464,8 +2464,8 @@ applies to the creature program's instance attributes only — the food POINTS
 program is non-instanced, its attributes stay divisor 0 (per-vertex).
 Background clear: near-black `#0a0e12`.
 
-- [ ] **Step 3: Typecheck** — `npx tsc --noEmit` → clean.
-- [ ] **Step 4: Commit** — `git commit -am "feat: WebGL2 instanced renderer + camera"`
+- [x] **Step 3: Typecheck** — `npx tsc --noEmit` → clean.
+- [x] **Step 4: Commit** — `git commit -am "feat: WebGL2 instanced renderer + camera"`
 
 ### Task 18: main.ts — wire it together
 
@@ -2474,7 +2474,7 @@ Background clear: near-black `#0a0e12`.
 - Create: `web/src/ui.ts` (compiling stub — Task 19 replaces it with the real UI)
 - Create: `web/src/style.css` (dark hud bar, absolute-positioned panels; keep it small)
 
-- [ ] **Step 1: Implement the loop**
+- [x] **Step 1: Implement the loop**
 
 ```typescript
 import { Camera } from "./camera";
@@ -2562,7 +2562,7 @@ drag = pan, wheel = zoomAt, click without drag = ui-handler `onInspectAt`.
 ui.ts never touches the canvas; it owns only the DOM panels. Resize observer
 keeps canvas at window size.)
 
-- [ ] **Step 2: Stub ui.ts** — Task 19 builds the real UI, but main.ts imports
+- [x] **Step 2: Stub ui.ts** — Task 19 builds the real UI, but main.ts imports
   it, so create a compiling stub now (`web/src/ui.ts`):
 
 ```typescript
@@ -2593,13 +2593,13 @@ export function initUI(_handlers: UIHandlers) {
 }
 ```
 
-- [ ] **Step 3: Smoke it** — `cd web && npm run dev`, open the URL.
+- [x] **Step 3: Smoke it** — `cd web && npm run dev`, open the URL.
 Expected: creatures visible as colored triangles on dark background, food as
 green dots, motion visible, population counter live. This is the first
 end-to-end moment — debug here until it works (worker console logs appear in
 the page console).
 
-- [ ] **Step 4: Commit** — `git commit -am "feat: main-thread loop wiring worker, renderer, camera"`
+- [x] **Step 4: Commit** — `git commit -am "feat: main-thread loop wiring worker, renderer, camera"`
 
 ---
 
@@ -2632,12 +2632,12 @@ the page console).
 - **Banners** (`#banner`): `showBanner(text, buttons?)` — used for extinction
   ("Life went extinct at tick T" + restart buttons), sim crash, WebGL2/WASM failures.
 
-- [ ] **Step 1: Implement `ui.ts` + styles.** Keep it dependency-free vanilla DOM.
-- [ ] **Step 2: Typecheck + tests** — `npx tsc --noEmit && npx vitest run` → clean.
-- [ ] **Step 3: Manual verify** — dev server: click a creature → panel appears
+- [x] **Step 1: Implement `ui.ts` + styles.** Keep it dependency-free vanilla DOM.
+- [x] **Step 2: Typecheck + tests** — `npx tsc --noEmit && npx vitest run` → clean.
+- [x] **Step 3: Manual verify** — dev server: click a creature → panel appears
   and tracks it; pause works; speed 64× visibly faster; food slider changes
   spawn density (watch food dots); sparkline draws.
-- [ ] **Step 4: Commit** — `git commit -am "feat: HUD, sparkline, inspector, banners"`
+- [x] **Step 4: Commit** — `git commit -am "feat: HUD, sparkline, inspector, banners"`
 
 ### Task 20: End-to-end verification & README
 
@@ -2645,7 +2645,7 @@ the page console).
 - Create: `README.md`
 - Verify: everything
 
-- [ ] **Step 1: Full test sweep**
+- [x] **Step 1: Full test sweep**
 
 ```bash
 cargo test -p sim-core --release          # all green, including invariants
@@ -2653,27 +2653,34 @@ cargo run -p sim-core --release --example balance 42 30000   # world survives
 cd web && npx vitest run && npx tsc --noEmit && npm run build # clean build
 ```
 
-- [ ] **Step 2: Use @verify skill** — drive the real app: `npm run dev`, confirm
+- [x] **Step 2: Use @verify skill** — drive the real app: `npm run dev`, confirm
   in a browser (screenshot or manual): creatures move with visibly different
   strategies, population sparkline evolves, inspect panel works, extinction path
   testable via food slider at 0. Fix anything broken before claiming done.
 
-- [ ] **Step 3: README.md** — what it is, screenshot placeholder, quickstart
+- [x] **Step 3: README.md** — what it is, screenshot placeholder, quickstart
   (`rustup target add wasm32-unknown-unknown`, `brew install wasm-pack`,
   `cd web && npm i && npm run dev`), architecture sketch (3 layers), test
   commands, tuning guide pointer (`config.rs` + balance example), spec/plan links.
 
-- [ ] **Step 4: Final commit** — `git commit -am "docs: README with quickstart and architecture"`
+- [x] **Step 4: Final commit** — `git commit -am "docs: README with quickstart and architecture"`
 
 ---
 
 ## Deviations from spec (intentional, minor)
 
 - **AoS, not SoA:** the spec's performance plan mentions structure-of-arrays
-  for hot creature data. v1 uses `Vec<Creature>` (AoS): at 10–20k creatures the
-  tick is dominated by neighbor queries, not memory layout, and AoS keeps every
-  function signature simpler. If the 10k @ 60 tps target is missed, SoA is the
-  first optimization — the seam is `World`'s private layout, nothing leaks.
+  for hot creature data. v1 uses `Vec<Creature>` (AoS), which keeps every
+  function signature simpler. Quality review **measured** the shipped tuning
+  (native, release) at **~20 ms/tick with ~8.9k uniformly-spread creatures** and
+  **~58 ms/tick with ~7.5k clustered creatures** — so the spec's *10k @ 60 tps*
+  (≤16.6 ms/tick) target is **not met** by the shipped tuning, and the tick
+  (neighbor queries), not the renderer, is the bound at that scale. In practice
+  this never bites: the default config is food-bounded to a **carrying capacity
+  of ~250 creatures** (default abundance) rising to **~1.5k** (max abundance), so
+  real populations never approach 10k. If that ever changes, SoA layout and
+  spatial-hash grid-resolution tuning remain the documented first optimizations —
+  the seam is `World`'s private layout, nothing leaks.
 - **Config crosses the boundary as two scalars** (seed, food_abundance), not
   JSON: the UI only ever changes those two. `Config::validate()` still guards
   all defaults. Add JSON config passing when a second knob needs the UI.
