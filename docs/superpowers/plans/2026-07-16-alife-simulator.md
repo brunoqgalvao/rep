@@ -2456,11 +2456,13 @@ export class Renderer {
 }
 ```
 `draw` uses `readHeader`/`creatureView`/`foodView`, uploads each view with
-`gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW)` into the instance VBO,
-sets `vertexAttribDivisor(loc, 1)` for instance attributes (interleaved stride
-24 / 12 exactly as in the buffer — no repacking), then
+`gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW)` into the instance VBO
+(interleaved stride 24 / 12 exactly as in the buffer — no repacking), then
 `drawArraysInstanced(gl.TRIANGLES, 0, 3, creatureCount)` and
-`drawArrays(gl.POINTS, 0, foodCount)`. Background clear: near-black `#0a0e12`.
+`drawArrays(gl.POINTS, 0, foodCount)`. Divisors: `vertexAttribDivisor(loc, 1)`
+applies to the creature program's instance attributes only — the food POINTS
+program is non-instanced, its attributes stay divisor 0 (per-vertex).
+Background clear: near-black `#0a0e12`.
 
 - [ ] **Step 3: Typecheck** — `npx tsc --noEmit` → clean.
 - [ ] **Step 4: Commit** — `git commit -am "feat: WebGL2 instanced renderer + camera"`
@@ -2469,6 +2471,7 @@ sets `vertexAttribDivisor(loc, 1)` for instance attributes (interleaved stride
 
 **Files:**
 - Create: `web/src/main.ts`
+- Create: `web/src/ui.ts` (compiling stub — Task 19 replaces it with the real UI)
 - Create: `web/src/style.css` (dark hud bar, absolute-positioned panels; keep it small)
 
 - [ ] **Step 1: Implement the loop**
@@ -2605,7 +2608,7 @@ the page console).
 ### Task 19: ui.ts — controls, sparkline, inspector, banners
 
 **Files:**
-- Create: `web/src/ui.ts`
+- Modify: `web/src/ui.ts` (replace the Task 18 stub with the real implementation)
 - Modify: `web/src/style.css`
 
 `initUI(handlers)` binds the DOM from `index.html` and returns
