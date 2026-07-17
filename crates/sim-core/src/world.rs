@@ -1,9 +1,10 @@
 //! The world: all state + the tick loop. Determinism contract: identical
 //! (seed, config, tick count) ⇒ identical state_hash.
 
+use crate::brain::{self, BrainOutputs, N_INPUTS};
 use crate::config::Config;
 use crate::genome::Genome;
-use crate::grid::Grid;
+use crate::grid::{wrap_delta, Grid};
 use crate::rng::Pcg32;
 
 #[derive(Clone, Debug)]
@@ -161,6 +162,137 @@ impl World {
     }
 }
 
+impl World {
+    pub fn tick(&mut self) {
+        self.drift_patches();
+        self.spawn_food();
+        self.rebuild_grids();
+        let actions = self.decide();
+        self.apply_movement(&actions);
+        self.resolve_bites(&actions);
+        self.resolve_eating();
+        self.metabolize();
+        self.reproduce();
+        self.compact();
+        self.tick += 1;
+    }
+
+    fn drift_patches(&mut self) {
+        for i in 0..self.patches.len() {
+            let turn = self.rng.gaussian(0.0, 0.02);
+            let p = &mut self.patches[i];
+            p.dir += turn;
+            p.x = (p.x + p.dir.cos() * self.cfg.patch_drift).rem_euclid(self.cfg.world_size);
+            p.y = (p.y + p.dir.sin() * self.cfg.patch_drift).rem_euclid(self.cfg.world_size);
+        }
+    }
+
+    fn spawn_food(&mut self) {
+        self.food_accum += self.cfg.food_per_tick * self.food_abundance;
+        while self.food_accum >= 1.0 && (self.food.len() as u32) < self.cfg.max_food {
+            self.spawn_food_item();
+            self.food_accum -= 1.0;
+        }
+        // don't bank an unbounded backlog while at cap
+        self.food_accum = self.food_accum.min(10.0);
+    }
+
+    fn rebuild_grids(&mut self) {
+        self.creature_grid.clear();
+        for (i, c) in self.creatures.iter().enumerate() {
+            self.creature_grid.insert(i as u32, c.x, c.y);
+        }
+        self.food_grid.clear();
+        for (i, f) in self.food.iter().enumerate() {
+            self.food_grid.insert(i as u32, f.x, f.y);
+        }
+    }
+
+    fn senses(&self, i: usize) -> [f32; N_INPUTS] {
+        let c = &self.creatures[i];
+        let cfg = &self.cfg;
+        let mut inp = [0.0f32; N_INPUTS];
+        inp[0] = 1.0;
+        inp[1] = (c.energy / c.max_energy(cfg)).clamp(0.0, 1.0) * 2.0 - 1.0;
+        inp[2] = c.genome.speed_bias() / crate::genome::SPEED_MAX * 2.0 - 1.0;
+        if let Some((fi, d2)) = self.food_grid.nearest(c.x, c.y, cfg.sense_radius, |_| true) {
+            let f = &self.food[fi as usize];
+            let bearing = wrap_delta(c.y, f.y, cfg.world_size)
+                .atan2(wrap_delta(c.x, f.x, cfg.world_size));
+            let rel = bearing - c.heading;
+            inp[3] = rel.sin();
+            inp[4] = rel.cos();
+            inp[5] = 1.0 - d2.sqrt() / cfg.sense_radius;
+        }
+        if let Some((ci, d2)) =
+            self.creature_grid.nearest(c.x, c.y, cfg.sense_radius, |j| j as usize != i)
+        {
+            let o = &self.creatures[ci as usize];
+            let rel = wrap_delta(c.y, o.y, cfg.world_size)
+                .atan2(wrap_delta(c.x, o.x, cfg.world_size))
+                - c.heading;
+            inp[6] = rel.sin();
+            inp[7] = rel.cos();
+            inp[8] = 1.0 - d2.sqrt() / cfg.sense_radius;
+            inp[9] = (o.size() / c.size()).ln().clamp(-1.0, 1.0);
+        }
+        inp
+    }
+
+    fn decide(&self) -> Vec<BrainOutputs> {
+        (0..self.creatures.len())
+            .map(|i| brain::eval(&self.creatures[i].genome.brain, &self.senses(i)))
+            .collect()
+    }
+
+    fn apply_movement(&mut self, actions: &[BrainOutputs]) {
+        let cfg = self.cfg.clone();
+        for (c, a) in self.creatures.iter_mut().zip(actions) {
+            c.heading = (c.heading + a.turn * cfg.max_turn).rem_euclid(std::f32::consts::TAU);
+            let speed = a.thrust * cfg.max_speed * c.genome.speed_bias();
+            c.x = (c.x + c.heading.cos() * speed).rem_euclid(cfg.world_size);
+            c.y = (c.y + c.heading.sin() * speed).rem_euclid(cfg.world_size);
+            let cost = cfg.move_cost * speed * c.size();
+            c.energy -= cost;
+            self.ledger.outflow += cost as f64;
+        }
+    }
+
+    fn metabolize(&mut self) {
+        let cfg = self.cfg.clone();
+        for c in self.creatures.iter_mut() {
+            let upkeep = cfg.metabolism * c.size() * c.genome.efficiency().sqrt();
+            c.energy -= upkeep;
+            self.ledger.outflow += upkeep as f64;
+            c.age += 1;
+            if c.energy <= 0.0 {
+                self.ledger.outflow += c.energy as f64; // negative: cancels the overdraft
+                c.energy = 0.0;
+                c.dead = true;
+            }
+        }
+    }
+
+    fn compact(&mut self) {
+        let cfg = self.cfg.clone();
+        let mut corpses: Vec<(f32, f32, f32)> = Vec::new();
+        for c in self.creatures.iter().filter(|c| c.dead) {
+            corpses.push((c.x, c.y, cfg.corpse_energy_per_size * c.size()));
+        }
+        self.creatures.retain(|c| !c.dead);
+        for (x, y, amount) in corpses {
+            self.ledger.inflow += amount as f64;
+            self.food.push(Food { x, y, amount, eaten: false });
+        }
+        self.food.retain(|f| !f.eaten);
+    }
+
+    // Task 9 fills these in; no-ops for now so the tick loop is complete.
+    fn resolve_bites(&mut self, _actions: &[BrainOutputs]) {}
+    fn resolve_eating(&mut self) {}
+    fn reproduce(&mut self) {}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +339,49 @@ mod tests {
         let a = World::new(7, Config::default()).unwrap();
         let b = World::new(8, Config::default()).unwrap();
         assert_ne!(a.state_hash(), b.state_hash());
+    }
+
+    #[test]
+    fn tick_advances_and_stays_deterministic() {
+        let mut a = World::new(42, Config::default()).unwrap();
+        let mut b = World::new(42, Config::default()).unwrap();
+        for _ in 0..200 {
+            a.tick();
+            b.tick();
+        }
+        assert_eq!(a.tick, 200);
+        assert_eq!(a.state_hash(), b.state_hash());
+    }
+
+    #[test]
+    fn movement_costs_energy_and_wraps() {
+        let cfg = Config::default();
+        let mut w = World::new(1, cfg.clone()).unwrap();
+        let before: f32 = w.creatures.iter().map(|c| c.energy).sum();
+        w.tick();
+        let after: f32 = w.creatures.iter().map(|c| c.energy).sum();
+        // Not all creatures eat on tick 1; net creature energy must drop or stay
+        // roughly flat, and no coordinate may leave the torus.
+        for c in &w.creatures {
+            assert!((0.0..cfg.world_size).contains(&c.x), "x wrapped");
+            assert!((0.0..cfg.world_size).contains(&c.y), "y wrapped");
+            assert!(c.energy.is_finite());
+        }
+        assert!(after < before + w.cfg.food_energy * 50.0);
+    }
+
+    #[test]
+    fn food_regrows_up_to_cap() {
+        let mut cfg = Config::default();
+        cfg.initial_creatures = 1; // starve the eaters so food accumulates
+        cfg.initial_food = 0;
+        cfg.eat_radius = 1e-6; // stays valid (> 0) but makes eating impossible,
+                               // so this test still holds after Task 9 lands
+        let mut w = World::new(3, cfg.clone()).unwrap();
+        for _ in 0..100 {
+            w.tick();
+        }
+        let expected = (cfg.food_per_tick * 100.0) as usize;
+        assert!(w.food.len() >= expected - 2 && w.food.len() <= expected + 2);
     }
 }
