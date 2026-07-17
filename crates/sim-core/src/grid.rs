@@ -57,6 +57,10 @@ impl Grid {
 
     /// Visit every `(id, x, y)` entry in the 3×3 neighborhood around (x, y),
     /// wrapping. Cells are scanned in a fixed order for determinism.
+    /// Caveat: when `n < 3` (a tiny world) the wrapped 3×3 revisits some cells,
+    /// so an entry may be yielded more than once. The sole caller, `nearest`,
+    /// is idempotent under repeats (min by distance, ties by id), so this is
+    /// harmless; any future accumulating caller must dedupe.
     pub fn for_each_entry(&self, x: f32, y: f32, mut f: impl FnMut(u32, f32, f32)) {
         let (cx, cy) = self.cell_index(x, y);
         for dy in -1isize..=1 {

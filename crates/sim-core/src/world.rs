@@ -262,7 +262,7 @@ impl World {
     }
 
     fn apply_movement(&mut self, actions: &[BrainOutputs]) {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         for (c, a) in self.creatures.iter_mut().zip(actions) {
             c.heading = (c.heading + a.turn * cfg.max_turn).rem_euclid(std::f32::consts::TAU);
             let speed = a.thrust * cfg.max_speed * c.genome.speed_bias();
@@ -275,7 +275,7 @@ impl World {
     }
 
     fn metabolize(&mut self) {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         for c in self.creatures.iter_mut() {
             let upkeep = cfg.metabolism * c.size() * c.genome.efficiency().sqrt();
             c.energy -= upkeep;
@@ -290,7 +290,7 @@ impl World {
     }
 
     fn compact(&mut self) {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         let mut corpses: Vec<(f32, f32, f32)> = Vec::new();
         for c in self.creatures.iter().filter(|c| c.dead) {
             corpses.push((c.x, c.y, cfg.corpse_energy_per_size * c.size()));
@@ -304,7 +304,7 @@ impl World {
     }
 
     fn resolve_eating(&mut self) {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         for i in 0..self.creatures.len() {
             if self.creatures[i].dead {
                 continue;
@@ -312,7 +312,10 @@ impl World {
             let (cx, cy, size) =
                 (self.creatures[i].x, self.creatures[i].y, self.creatures[i].size());
             let reach = cfg.eat_radius * size;
-            // food grid was built pre-movement; pad the query by the max move
+            // Food is stationary, so the grid is never stale for food positions.
+            // `pad` merely widens the candidate search by one max-move so we
+            // don't miss a just-in-reach item; the exact `d2.sqrt() <= reach`
+            // check below rejects anything the pad let through. Harmless.
             let pad = cfg.max_speed * crate::genome::SPEED_MAX;
             let hit = self.food_grid.nearest(cx, cy, (reach + pad).min(cfg.sense_radius), |fi| {
                 !self.food[fi as usize].eaten
@@ -343,7 +346,7 @@ impl World {
 
     /// Attempt bite of j by i. Public-in-crate so tests drive it directly.
     pub(crate) fn try_bite(&mut self, i: usize, j: usize) -> bool {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         let (att_size, att_x, att_y) =
             (self.creatures[i].size(), self.creatures[i].x, self.creatures[i].y);
         let (tgt_dead, tgt_size, tgt_radius, tgt_x, tgt_y) = {
@@ -357,7 +360,10 @@ impl World {
         if torus_dist2(att_x, att_y, tgt_x, tgt_y, cfg.world_size) > reach * reach {
             return false;
         }
-        let drained = cfg.bite_damage.min(self.creatures[j].energy);
+        // The victim may already be in overdraft this tick (its own movement /
+        // bite costs). Clamp to >= 0 so a negative `drained` can't reverse the
+        // transfer (attacker paying the victim) and unbalance the ledger.
+        let drained = cfg.bite_damage.min(self.creatures[j].energy).max(0.0);
         self.creatures[j].energy -= drained;
         if self.creatures[j].energy <= 0.0 {
             self.creatures[j].dead = true;
@@ -366,8 +372,10 @@ impl World {
         true
     }
 
+    // v1 predation: a biting creature attempts only the single nearest eligible
+    // creature per tick (not all in range). Deliberate — cheap and adequate.
     fn resolve_bites(&mut self, actions: &[BrainOutputs]) {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         for i in 0..self.creatures.len() {
             if !actions[i].bite || self.creatures[i].dead {
                 continue;
@@ -390,7 +398,7 @@ impl World {
     }
 
     fn reproduce(&mut self) {
-        let cfg = self.cfg.clone();
+        let cfg = self.cfg;
         let mut newborns = Vec::new();
         for i in 0..self.creatures.len() {
             {

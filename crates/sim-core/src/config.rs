@@ -1,7 +1,7 @@
 //! Every tuning constant in one place. Defaults are the "reference world";
 //! the balance example (Task 12) is how you re-tune them.
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Config {
     // world
     pub world_size: f32,           // side length of the square torus, world units
