@@ -5,7 +5,8 @@
     "moduleResolution": "bundler",
     "strict": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
+    "skipLibCheck": true,
     "noEmit": true
   },
   "include": ["src", "tests"]
