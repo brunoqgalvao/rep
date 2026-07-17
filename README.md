@@ -9,9 +9,16 @@ cost it, food and prey return it, and a creature that banks enough splits in
 two. Predators emerge on their own once some lineage grows big enough to bite
 smaller neighbors. Population booms cause famines; famines cause die-offs;
 sometimes the whole world goes extinct. It runs a Rust/WASM core in a Web
-Worker and draws 10k+ creatures at 60 fps with an instanced WebGL2 renderer.
+Worker and draws the world with an instanced WebGL2 renderer.
 
-![screenshot placeholder — run `cd web && npm run dev` and open the printed URL](docs/screenshot.png)
+The renderer comfortably pushes tens of thousands of instances, but the shipped
+ecology is food-bounded: carrying capacity equilibrates around 0.5–1.5k
+creatures (measured peak ~1,500 over 120k ticks at maximum food abundance).
+Above ~5k creatures the simulation *tick* — the neighbor queries, not the
+renderer — becomes the bottleneck. See the "Deviations from spec" note in the
+plan for measured tick timings.
+
+![The simulator running: distinct color lineages foraging across the torus world, with the HUD, live population stats, and the population sparkline](docs/screenshot.png)
 
 ## Quickstart
 
@@ -74,7 +81,8 @@ sim-core (Rust, deterministic)  ──►  sim-wasm (wasm-bindgen shim)
 
 ```bash
 cargo test -p sim-core                      # the serious suite (native, fast)
-cargo test -p sim-core --release            # includes the long invariant tests
+cargo test -p sim-core --release            # same suite, optimized (skips #[ignore]d tests)
+cargo test -p sim-core --release -- --ignored  # the long 50k-tick determinism test
 cd web && npx vitest run                    # protocol round-trip (TypeScript)
 cd web && npx tsc --noEmit                  # typecheck
 cd web && npm run build                     # full production build (wasm + vite)

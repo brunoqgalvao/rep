@@ -26,11 +26,13 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
         break;
       }
       case "restart": {
-        if (!sim) return;
-        // construct-then-swap: if the constructor throws (invalid config) the old
-        // sim stays referenced and valid instead of being freed then dangling.
+        if (!wasmMemory) return; // wasm not initialized yet — nothing to build with
+        // construct-then-swap: if the constructor throws (invalid config, or a
+        // poisoned instance after a panic) the previous sim stays referenced and
+        // valid instead of being freed then dangling. Works with sim === null too
+        // (e.g. recovering after a crash), so restart is never a silent no-op.
         const next = new Sim(msg.seed >>> 0, abundance);
-        sim.free();
+        if (sim) sim.free();
         sim = next;
         post({ type: "ready", worldSize: sim.world_size() });
         break;

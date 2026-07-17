@@ -22,8 +22,9 @@ let latest: ArrayBuffer | null = null;
 let running = true;
 let speed = 1; // ticks per frame, set by UI (1..64)
 
-// inspect logic lives in main.ts (it owns the canvas + camera); UI is handed a
-// reference so it can retrigger, and the canvas click listener calls it too.
+// inspect logic lives in main.ts (it owns the canvas + camera): the canvas
+// pointerup listener maps a click to world coords and asks the worker to
+// inspect. The UI only drives 4 Hz refresh-by-id (onInspectRefresh).
 function inspectAt(px: number, py: number) {
   if (!camera) return;
   // pointer coords are CSS px; camera math stays in CSS px (canvas.width is the
@@ -45,7 +46,6 @@ const ui = initUI({
     send({ type: "restart", seed });
   },
   onFood: (v) => send({ type: "setFoodAbundance", value: v }),
-  onInspectAt: inspectAt,
   onInspectRefresh: (id) => send({ type: "inspect", id }),
 });
 
@@ -75,7 +75,7 @@ worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
       ui.onInspectResult(msg.json);
       break;
     case "error":
-      showBanner(`Simulation crashed: ${msg.message} — restart?`);
+      ui.showCrash(msg.message);
       break;
   }
 };

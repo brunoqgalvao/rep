@@ -5,7 +5,6 @@ export interface UIHandlers {
   onSpeed: (ticksPerFrame: number) => void;
   onRestart: (seed: number) => void;
   onFood: (abundance: number) => void;
-  onInspectAt: (px: number, py: number) => void;
   onInspectRefresh: (id: number) => void;
 }
 
@@ -103,7 +102,7 @@ export function initUI(handlers: UIHandlers) {
   const togglePlay = () => setPlaying(!playing);
   playBtn.addEventListener("click", togglePlay);
   window.addEventListener("keydown", (e) => {
-    if (e.code !== "Space") return;
+    if (e.code !== "Space" || e.repeat) return; // ignore key-repeat auto-fire
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
     e.preventDefault(); // also suppresses the synthetic click on a focused button
@@ -132,6 +131,7 @@ export function initUI(handlers: UIHandlers) {
   };
   const doRestart = (s: number) => {
     clearBannerImpl();
+    closeInspector(); // ids restart from 0 in a fresh world; drop any open panel
     handlers.onRestart(s >>> 0);
   };
   restartBtn.addEventListener("click", () => doRestart(readSeed()));
@@ -319,5 +319,13 @@ export function initUI(handlers: UIHandlers) {
     startRefresh();
   };
 
-  return { onFrame, onInspectResult, showExtinct, clearBanner: clearBannerImpl };
+  // Sim-crash banner: same shape as extinction, with a restart button wired to
+  // the current seed so the user can recover instead of reloading the page.
+  const showCrash = (message: string) => {
+    showBanner(`Simulation crashed: ${message}`, [
+      { label: "restart", onClick: () => doRestart(readSeed()) },
+    ]);
+  };
+
+  return { onFrame, onInspectResult, showExtinct, showCrash, clearBanner: clearBannerImpl };
 }
