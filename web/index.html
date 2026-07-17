@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>rep — a-life</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <div id="hud">
+      <button id="playpause" title="space">⏸</button>
+      <label>speed <input id="speed" type="range" min="0" max="6" value="0" /> <span id="speedval">1×</span></label>
+      <label>food <input id="food" type="range" min="0" max="400" value="100" /></label>
+      <label>seed <input id="seed" type="number" value="42" style="width:6em" /></label>
+      <button id="restart">restart</button>
+      <span id="stats"></span>
+      <canvas id="spark" width="220" height="36"></canvas>
+    </div>
+    <div id="inspector" hidden></div>
+    <div id="banner" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
