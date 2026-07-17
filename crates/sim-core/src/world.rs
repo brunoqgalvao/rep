@@ -4,7 +4,7 @@
 use crate::brain::{self, BrainOutputs, N_INPUTS};
 use crate::config::Config;
 use crate::genome::Genome;
-use crate::grid::{wrap_delta, Grid};
+use crate::grid::{torus_dist2, wrap_delta, Grid};
 use crate::rng::Pcg32;
 
 #[derive(Clone, Debug)]
@@ -287,10 +287,129 @@ impl World {
         self.food.retain(|f| !f.eaten);
     }
 
-    // Task 9 fills these in; no-ops for now so the tick loop is complete.
-    fn resolve_bites(&mut self, _actions: &[BrainOutputs]) {}
-    fn resolve_eating(&mut self) {}
-    fn reproduce(&mut self) {}
+    fn resolve_eating(&mut self) {
+        let cfg = self.cfg.clone();
+        for i in 0..self.creatures.len() {
+            if self.creatures[i].dead {
+                continue;
+            }
+            let (cx, cy, size) =
+                (self.creatures[i].x, self.creatures[i].y, self.creatures[i].size());
+            let reach = cfg.eat_radius * size;
+            // food grid was built pre-movement; pad the query by the max move
+            let pad = cfg.max_speed * crate::genome::SPEED_MAX;
+            let hit = self.food_grid.nearest(cx, cy, (reach + pad).min(cfg.sense_radius), |fi| {
+                !self.food[fi as usize].eaten
+            });
+            if let Some((fi, d2)) = hit {
+                if d2.sqrt() <= reach {
+                    self.food[fi as usize].eaten = true;
+                    let amount = self.food[fi as usize].amount;
+                    self.gain_energy(i, amount);
+                }
+            }
+        }
+    }
+
+    /// Credit `amount` to creature i, applying digestion efficiency and the
+    /// storage cap. Waste and overflow are dissipated (ledger outflow).
+    fn gain_energy(&mut self, i: usize, amount: f32) {
+        let (eff, cap, cur) = {
+            let c = &self.creatures[i];
+            (c.genome.efficiency(), c.max_energy(&self.cfg), c.energy)
+        };
+        let gain = amount * eff; // eff clamped to <= 1.0, see genome.rs
+        self.ledger.outflow += (amount - gain) as f64; // digestion waste
+        let new_e = (cur + gain).min(cap);
+        self.ledger.outflow += ((cur + gain) - new_e) as f64; // storage overflow
+        self.creatures[i].energy = new_e;
+    }
+
+    /// Attempt bite of j by i. Public-in-crate so tests drive it directly.
+    pub(crate) fn try_bite(&mut self, i: usize, j: usize) -> bool {
+        let cfg = self.cfg.clone();
+        let (att_size, att_x, att_y) =
+            (self.creatures[i].size(), self.creatures[i].x, self.creatures[i].y);
+        let (tgt_dead, tgt_size, tgt_radius, tgt_x, tgt_y) = {
+            let tgt = &self.creatures[j];
+            (tgt.dead, tgt.size(), tgt.radius(), tgt.x, tgt.y)
+        };
+        if tgt_dead || att_size < cfg.bite_size_ratio * tgt_size {
+            return false;
+        }
+        let reach = cfg.bite_range * att_size + tgt_radius;
+        if torus_dist2(att_x, att_y, tgt_x, tgt_y, cfg.world_size) > reach * reach {
+            return false;
+        }
+        let drained = cfg.bite_damage.min(self.creatures[j].energy);
+        self.creatures[j].energy -= drained;
+        if self.creatures[j].energy <= 0.0 {
+            self.creatures[j].dead = true;
+        }
+        self.gain_energy(i, drained);
+        true
+    }
+
+    fn resolve_bites(&mut self, actions: &[BrainOutputs]) {
+        let cfg = self.cfg.clone();
+        for i in 0..self.creatures.len() {
+            if !actions[i].bite || self.creatures[i].dead {
+                continue;
+            }
+            // pay for the attempt regardless of success
+            self.creatures[i].energy -= cfg.bite_cost;
+            self.ledger.outflow += cfg.bite_cost as f64;
+            let (cx, cy) = (self.creatures[i].x, self.creatures[i].y);
+            let pad = cfg.max_speed * crate::genome::SPEED_MAX;
+            let range = (cfg.bite_range * self.creatures[i].size()
+                + 4.0 * crate::genome::SIZE_MAX
+                + pad)
+                .min(cfg.sense_radius);
+            if let Some((j, _)) = self.creature_grid.nearest(cx, cy, range, |j| {
+                j as usize != i && !self.creatures[j as usize].dead
+            }) {
+                self.try_bite(i, j as usize);
+            }
+        }
+    }
+
+    fn reproduce(&mut self) {
+        let cfg = self.cfg.clone();
+        let mut newborns = Vec::new();
+        for i in 0..self.creatures.len() {
+            {
+                let c = &self.creatures[i];
+                if c.dead || c.energy < cfg.repro_threshold_per_size * c.size() {
+                    continue;
+                }
+            }
+            // clone/mutate the genome before re-borrowing the creature mutably
+            let child_genome = self.creatures[i].genome.mutated(&mut self.rng, &cfg);
+            let dx = self.rng.gaussian(0.0, 10.0);
+            let dy = self.rng.gaussian(0.0, 10.0);
+            let heading = self.rng.range(0.0, std::f32::consts::TAU);
+            let c = &mut self.creatures[i];
+            let child_energy = c.energy * 0.5;
+            c.energy -= child_energy;
+            let (cx, cy, generation) = (c.x, c.y, c.generation);
+            newborns.push(Creature {
+                id: 0, // assigned below
+                x: (cx + dx).rem_euclid(cfg.world_size),
+                y: (cy + dy).rem_euclid(cfg.world_size),
+                heading,
+                energy: child_energy,
+                age: 0,
+                generation: generation + 1,
+                genome: child_genome,
+                dead: false,
+            });
+        }
+        for mut nb in newborns {
+            nb.id = self.next_id;
+            self.next_id += 1;
+            self.creatures.push(nb);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -383,5 +502,85 @@ mod tests {
         }
         let expected = (cfg.food_per_tick * 100.0) as usize;
         assert!(w.food.len() >= expected - 2 && w.food.len() <= expected + 2);
+    }
+
+    #[test]
+    fn eating_transfers_energy_with_efficiency_waste() {
+        let mut cfg = Config::default();
+        cfg.initial_creatures = 1;
+        cfg.initial_food = 0;
+        cfg.food_per_tick = 0.0;
+        cfg.metabolism = 0.0;
+        cfg.move_cost = 0.0;
+        cfg.bite_cost = 0.0; // random brains may fire bite; don't let it skew energy
+        let mut w = World::new(5, cfg.clone()).unwrap();
+        // place food directly on the creature
+        let (cx, cy) = (w.creatures[0].x, w.creatures[0].y);
+        w.food.push(Food { x: cx, y: cy, amount: cfg.food_energy, eaten: false });
+        let e_before = w.creatures[0].energy;
+        let eff = w.creatures[0].genome.efficiency().min(1.0);
+        w.tick();
+        assert_eq!(w.food.len(), 0, "food consumed");
+        let gained = w.creatures[0].energy - e_before;
+        // creature moved this tick with zero move cost; gain = amount × min(eff,1)
+        assert!((gained - cfg.food_energy * eff).abs() < 1e-3);
+    }
+
+    #[test]
+    fn bite_requires_size_advantage() {
+        // construct two creatures manually: equal size — bite must not land
+        let mut cfg = Config::default();
+        cfg.initial_creatures = 2;
+        cfg.initial_food = 0;
+        cfg.food_per_tick = 0.0;
+        let mut w = World::new(6, cfg).unwrap();
+        let (i, j) = (0usize, 1usize);
+        w.creatures[i].genome.body[crate::genome::G_SIZE] = 1.0;
+        w.creatures[j].genome.body[crate::genome::G_SIZE] = 1.0;
+        let victim_energy = w.creatures[j].energy;
+        let ok = w.try_bite(i, j);
+        assert!(!ok);
+        assert_eq!(w.creatures[j].energy, victim_energy);
+    }
+
+    #[test]
+    fn bite_lands_with_size_advantage_and_kills_when_drained() {
+        let mut cfg = Config::default();
+        cfg.initial_creatures = 2;
+        cfg.initial_food = 0;
+        cfg.bite_damage = 1e9; // guarantee a one-bite kill
+        let mut w = World::new(6, cfg).unwrap();
+        w.creatures[0].genome.body[crate::genome::G_SIZE] = 2.0;
+        w.creatures[1].genome.body[crate::genome::G_SIZE] = 1.0;
+        // co-locate
+        w.creatures[1].x = w.creatures[0].x;
+        w.creatures[1].y = w.creatures[0].y;
+        assert!(w.try_bite(0, 1));
+        assert!(w.creatures[1].dead);
+    }
+
+    #[test]
+    fn reproduction_splits_energy_and_mutates() {
+        let mut cfg = Config::default();
+        cfg.initial_creatures = 1;
+        cfg.initial_food = 0;
+        cfg.food_per_tick = 0.0;
+        cfg.metabolism = 0.0;
+        cfg.move_cost = 0.0;
+        cfg.bite_cost = 0.0; // random brains may fire bite; don't let it skew energy
+        let mut w = World::new(9, cfg.clone()).unwrap();
+        let need = cfg.repro_threshold_per_size * w.creatures[0].size();
+        w.creatures[0].energy = need + 10.0;
+        let parent_genome = w.creatures[0].genome.clone();
+        let total_before = w.total_energy();
+        w.tick();
+        assert_eq!(w.creatures.len(), 2, "child born");
+        let (p, c) = (&w.creatures[0], &w.creatures[1]);
+        assert!((p.energy - c.energy).abs() < 1e-3, "even split");
+        assert_eq!(c.generation, p.generation + 1);
+        assert!(c.id > p.id);
+        assert_ne!(c.genome.brain, parent_genome.brain, "mutated");
+        // reproduction is a pure transfer: total unchanged (no other costs here)
+        assert!((w.total_energy() - total_before).abs() < 1e-3);
     }
 }
