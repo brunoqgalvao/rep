@@ -70,14 +70,13 @@ rep/
 `Cargo.toml` (repo root):
 ```toml
 [workspace]
-members = ["crates/sim-core", "crates/sim-wasm"]
+members = ["crates/sim-core"]   # Task 14 adds "crates/sim-wasm"
 resolver = "2"
 
 [profile.release]
 opt-level = 3
 lto = true
 ```
-Note: `crates/sim-wasm` doesn't exist until Task 14 — list only `crates/sim-core` for now and add sim-wasm to `members` in Task 14.
 
 `.gitignore`:
 ```
@@ -622,8 +621,12 @@ pub const SIZE_MIN: f32 = 0.5;
 pub const SIZE_MAX: f32 = 2.5;
 pub const SPEED_MIN: f32 = 0.5;
 pub const SPEED_MAX: f32 = 2.0;
+// Efficiency is a metabolic throttle with a real trade-off across its whole
+// range: digestion extracts amount × eff (waste dissipates), while upkeep
+// scales with sqrt(eff) — thorough-but-costly vs wasteful-but-cheap. Values
+// above 1.0 would create energy from nothing, so 1.0 is a hard ceiling.
 pub const EFF_MIN: f32 = 0.6;
-pub const EFF_MAX: f32 = 1.4;
+pub const EFF_MAX: f32 = 1.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Genome {
@@ -641,7 +644,7 @@ impl Genome {
             body: [
                 rng.range(0.8, 1.2),
                 rng.range(0.8, 1.2),
-                rng.range(0.9, 1.1),
+                rng.range(0.7, 1.0),
                 rng.next_f32(),
             ],
             brain: std::array::from_fn(|_| rng.gaussian(0.0, 0.5)),
@@ -733,12 +736,14 @@ mod tests {
     }
 
     #[test]
-    fn nearest_respects_filter() {
+    fn nearest_respects_filter_and_returns_squared_distance() {
         let mut grid = Grid::new(100.0, 20.0);
         grid.insert(0, 50.0, 50.0);
         grid.insert(1, 52.0, 50.0);
         let hit = grid.nearest(50.0, 50.0, 20.0, |i| i != 0);
         assert_eq!(hit.map(|(i, _)| i), Some(1));
+        // contract: second element is SQUARED distance — callers .sqrt() it
+        assert_eq!(hit.unwrap().1, 4.0);
     }
 }
 ```
@@ -1170,6 +1175,8 @@ fn food_regrows_up_to_cap() {
     let mut cfg = Config::default();
     cfg.initial_creatures = 1; // starve the eaters so food accumulates
     cfg.initial_food = 0;
+    cfg.eat_radius = 1e-6; // stays valid (> 0) but makes eating impossible,
+                           // so this test still holds after Task 9 lands
     let mut w = World::new(3, cfg.clone()).unwrap();
     for _ in 0..100 {
         w.tick();
@@ -1337,6 +1344,7 @@ fn eating_transfers_energy_with_efficiency_waste() {
     cfg.food_per_tick = 0.0;
     cfg.metabolism = 0.0;
     cfg.move_cost = 0.0;
+    cfg.bite_cost = 0.0; // random brains may fire bite; don't let it skew energy
     let mut w = World::new(5, cfg.clone()).unwrap();
     // place food directly on the creature
     let (cx, cy) = (w.creatures[0].x, w.creatures[0].y);
@@ -1391,6 +1399,7 @@ fn reproduction_splits_energy_and_mutates() {
     cfg.food_per_tick = 0.0;
     cfg.metabolism = 0.0;
     cfg.move_cost = 0.0;
+    cfg.bite_cost = 0.0; // random brains may fire bite; don't let it skew energy
     let mut w = World::new(9, cfg.clone()).unwrap();
     let need = cfg.repro_threshold_per_size * w.creatures[0].size();
     w.creatures[0].energy = need + 10.0;
@@ -1444,7 +1453,7 @@ impl World {
     fn gain_energy(&mut self, i: usize, amount: f32) {
         let cfg = &self.cfg;
         let c = &mut self.creatures[i];
-        let eff = c.genome.efficiency().min(1.0); // efficiency > 1 helps upkeep, not digestion
+        let eff = c.genome.efficiency(); // clamped to <= 1.0, see genome.rs
         let gain = amount * eff;
         self.ledger.outflow += (amount - gain) as f64; // digestion waste
         let cap = c.max_energy(cfg);
@@ -1706,10 +1715,19 @@ impl World {
             .find(|c| c.id == id && !c.dead)
             .map(|c| self.snapshot(c))
     }
+
+    #[cfg(test)]
+    pub(crate) fn compact_for_test(&mut self) {
+        self.compact();
+    }
 }
 ```
 
 - [ ] **Step 4: Run, verify pass. Commit** — `git commit -am "feat: inspect_at/inspect snapshots"`
+
+---
+
+## Chunk 3: Render protocol + WASM shim
 
 ### Task 12: Headless balance runner
 
@@ -1758,10 +1776,6 @@ fn main() {
   not required — a living world is.
 
 - [ ] **Step 3: Commit** — `git commit -am "feat: headless balance runner"`
-
----
-
-## Chunk 3: Render protocol + WASM shim
 
 ### Task 13: Render buffer writer (in core, natively tested)
 
@@ -1893,6 +1907,7 @@ fn main() {
     for _ in 0..50 {
         w.tick();
     }
+    assert!(!w.creatures.is_empty() && !w.food.is_empty(), "fixture world degenerate — pick another seed");
     let mut buf = Vec::new();
     write_render_state(&w, &mut buf, 65_536, 65_536);
     let dir = std::path::Path::new("web/tests/fixtures");
@@ -2145,8 +2160,10 @@ describe("render protocol", () => {
   it("decodes creature 0", () => {
     const h = readHeader(buf);
     const c = creatureView(buf, h.creatureCount);
-    expect(c[0]).toBeCloseTo(expected.creature0.x, 4);
-    expect(c[1]).toBeCloseTo(expected.creature0.y, 4);
+    // positions are f32 at magnitudes up to 4096 — one ULP is ~2.4e-4, so
+    // compare coordinates at 2 decimals; small-magnitude fields at 4
+    expect(c[0]).toBeCloseTo(expected.creature0.x, 2);
+    expect(c[1]).toBeCloseTo(expected.creature0.y, 2);
     expect(c[2]).toBeCloseTo(expected.creature0.heading, 4);
     expect(c[3]).toBeCloseTo(expected.creature0.radius, 4);
     expect(c[4]).toBeCloseTo(expected.creature0.hue, 4);
@@ -2156,8 +2173,8 @@ describe("render protocol", () => {
   it("decodes food 0", () => {
     const h = readHeader(buf);
     const f = foodView(buf, h.creatureCount, h.foodCount);
-    expect(f[0]).toBeCloseTo(expected.food0.x, 4);
-    expect(f[1]).toBeCloseTo(expected.food0.y, 4);
+    expect(f[0]).toBeCloseTo(expected.food0.x, 2);
+    expect(f[1]).toBeCloseTo(expected.food0.y, 2);
     expect(f[2]).toBeCloseTo(expected.food0.amountFrac, 4);
   });
 });
@@ -2253,6 +2270,7 @@ import type { MainToWorker, WorkerToMain } from "./messages";
 
 let sim: Sim | null = null;
 let wasmMemory: WebAssembly.Memory | null = null;
+let abundance = 1.0; // tracked so restart preserves the slider setting
 
 function post(msg: WorkerToMain, transfer: Transferable[] = []) {
   (self as unknown as Worker).postMessage(msg, transfer);
@@ -2269,14 +2287,15 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
       case "init": {
         const wasm = await init();
         wasmMemory = wasm.memory;
-        sim = new Sim(msg.seed >>> 0, msg.foodAbundance);
+        abundance = msg.foodAbundance;
+        sim = new Sim(msg.seed >>> 0, abundance);
         post({ type: "ready", worldSize: sim.world_size() });
         break;
       }
       case "restart": {
         if (!sim) return;
         sim.free();
-        sim = new Sim(msg.seed >>> 0, 1.0);
+        sim = new Sim(msg.seed >>> 0, abundance);
         post({ type: "ready", worldSize: sim.world_size() });
         break;
       }
@@ -2291,6 +2310,7 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
         break;
       }
       case "setFoodAbundance":
+        abundance = msg.value;
         sim?.set_food_abundance(msg.value);
         break;
       case "inspectAt":
@@ -2314,8 +2334,10 @@ Startup/bootstrap contract (implements the spec's pull model):
 - If the worker is slow, main simply has no spare buffer to send — that's the
   back-pressure; rendering continues on the last received frame.
 
-- [ ] **Step 3: Typecheck** — `cd web && npx tsc --noEmit` → clean. (Worker logic
-  is exercised end-to-end in Task 18; no unit tests here per the spec.)
+- [ ] **Step 3: Typecheck** — `cd web && npx tsc --noEmit` → clean. Prerequisite:
+  `web/src/wasm/*.d.ts` must exist (gitignored build output) — run `npm run wasm`
+  first if it's missing. (Worker logic is exercised end-to-end in Task 18; no
+  unit tests here per the spec.)
 
 - [ ] **Step 4: Commit** — `git commit -am "feat: sim worker with double-buffered frame protocol"`
 
@@ -2405,10 +2427,23 @@ void main() {
 }
 ```
 
-Food: `gl.POINTS` program — per-instance `i_pos` + `i_amount`; same torus wrap;
-`gl_PointSize = clamp(2.0 + i_amount * 2.0, 1.0, 6.0) * u_zoom * 0.5;` wait —
-point size is in pixels: use `clamp(i_amount * 3.0 * u_zoom, 1.0, 8.0)`.
-Fragment: solid desaturated green `vec4(0.35, 0.65, 0.3, 1.0)`.
+Food vertex shader (`gl.POINTS`, same torus wrap; point size is in pixels):
+```glsl
+#version 300 es
+layout(location=0) in vec2 i_pos;
+layout(location=1) in float i_amount;
+uniform vec2 u_cam;
+uniform float u_zoom;
+uniform vec2 u_viewport;
+uniform float u_world;
+void main() {
+  vec2 rel = mod(i_pos - u_cam + 0.5 * u_world, u_world) - 0.5 * u_world;
+  vec2 clip = rel * u_zoom / (0.5 * u_viewport);
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  gl_PointSize = clamp(i_amount * 3.0 * u_zoom, 1.0, 8.0);
+}
+```
+Food fragment shader: solid desaturated green `vec4(0.35, 0.65, 0.3, 1.0)`.
 
 Renderer class contract:
 ```typescript
@@ -2443,7 +2478,7 @@ import { Camera } from "./camera";
 import type { MainToWorker, WorkerToMain } from "./messages";
 import { BUFFER_BYTES, readHeader } from "./protocol";
 import { Renderer } from "./renderer";
-import { initUI } from "./ui";
+import { initUI, showBanner } from "./ui";
 
 const canvas = document.getElementById("world") as HTMLCanvasElement;
 let renderer: Renderer;
@@ -2467,6 +2502,9 @@ const ui = initUI({
   onPlayPause: (p) => (running = p),
   onSpeed: (s) => (speed = s),
   onRestart: (seed) => {
+    // return the latest buffer to the pool before dropping the reference —
+    // otherwise the pool shrinks to 1 and the frame loop deadlocks
+    if (latest) spare.push(latest);
     latest = null;
     send({ type: "restart", seed });
   },
@@ -2516,17 +2554,49 @@ function frame() {
 }
 requestAnimationFrame(frame);
 ```
-(`showBanner` lives in ui.ts; wire pan/zoom/click listeners on the canvas to
-`camera` + `ui` here too: drag = pan, wheel = zoomAt, click without drag =
-onInspectAt. Resize observer keeps canvas at window size.)
+(Canvas listeners are wired HERE in main.ts — it owns the canvas and camera:
+drag = pan, wheel = zoomAt, click without drag = ui-handler `onInspectAt`.
+ui.ts never touches the canvas; it owns only the DOM panels. Resize observer
+keeps canvas at window size.)
 
-- [ ] **Step 2: Smoke it** — `cd web && npm run dev`, open the URL.
+- [ ] **Step 2: Stub ui.ts** — Task 19 builds the real UI, but main.ts imports
+  it, so create a compiling stub now (`web/src/ui.ts`):
+
+```typescript
+export function showBanner(text: string): void {
+  const el = document.getElementById("banner")!;
+  el.textContent = text;
+  el.hidden = false;
+}
+
+export interface UIHandlers {
+  onPlayPause: (playing: boolean) => void;
+  onSpeed: (ticksPerFrame: number) => void;
+  onRestart: (seed: number) => void;
+  onFood: (abundance: number) => void;
+  onInspectAt: (px: number, py: number) => void;
+  onInspectRefresh: (id: number) => void;
+}
+
+export function initUI(_handlers: UIHandlers) {
+  return {
+    onFrame: (_h: { tick: number; creatureCount: number; foodCount: number; extinct: boolean }) => {},
+    onInspectResult: (_json: string | null) => {},
+    showExtinct: () => {},
+    clearBanner: () => {
+      document.getElementById("banner")!.hidden = true;
+    },
+  };
+}
+```
+
+- [ ] **Step 3: Smoke it** — `cd web && npm run dev`, open the URL.
 Expected: creatures visible as colored triangles on dark background, food as
 green dots, motion visible, population counter live. This is the first
 end-to-end moment — debug here until it works (worker console logs appear in
 the page console).
 
-- [ ] **Step 3: Commit** — `git commit -am "feat: main-thread loop wiring worker, renderer, camera"`
+- [ ] **Step 4: Commit** — `git commit -am "feat: main-thread loop wiring worker, renderer, camera"`
 
 ---
 
