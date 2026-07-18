@@ -1,6 +1,7 @@
 //! The world: all state + the tick loop. Determinism contract: identical
 //! (seed, config, tick count) ⇒ identical state_hash.
 
+use crate::biome::BiomeMap;
 use crate::brain::{self, BrainOutputs, N_INPUTS};
 use crate::config::Config;
 use crate::genome::Genome;
@@ -71,6 +72,7 @@ pub struct World {
     pub food: Vec<Food>,
     pub ledger: Ledger,
     pub food_abundance: f32, // UI slider multiplier, default 1.0
+    pub biomes: BiomeMap,    // static Voronoi partition, built once at creation
     patches: Vec<Patch>,
     next_id: u64,
     food_accum: f32,
@@ -98,6 +100,10 @@ impl World {
                 dir: rng.range(0.0, std::f32::consts::TAU),
             })
             .collect::<Vec<_>>();
+        // Build biomes immediately after patches and before creatures. This
+        // fixed order consumes rng, shifting every later draw relative to v1 —
+        // determinism is preserved (it's self-relative), only the hashes move.
+        let biomes = BiomeMap::build(&mut rng, cfg.world_size, cfg.biome_seeds, cfg.biome_tile_res);
         let mut w = World {
             rng,
             tick: 0,
@@ -105,6 +111,7 @@ impl World {
             food: Vec::new(),
             ledger: Ledger::default(),
             food_abundance: 1.0,
+            biomes,
             patches,
             next_id: 0,
             food_accum: 0.0,
@@ -142,7 +149,8 @@ impl World {
         let (px, py) = (self.patches[p].x, self.patches[p].y);
         let x = (px + self.rng.gaussian(0.0, self.cfg.patch_sigma)).rem_euclid(self.cfg.world_size);
         let y = (py + self.rng.gaussian(0.0, self.cfg.patch_sigma)).rem_euclid(self.cfg.world_size);
-        let amount = self.cfg.food_energy;
+        let richness = self.biomes.at(x, y).params(&self.cfg).food_richness_mult;
+        let amount = self.cfg.food_energy * richness;
         self.ledger.inflow += amount as f64;
         self.food.push(Food { x, y, amount, eaten: false });
     }
@@ -252,6 +260,8 @@ impl World {
             inp[8] = 1.0 - d2.sqrt() / cfg.sense_radius;
             inp[9] = (o.size() / c.size()).ln().clamp(-1.0, 1.0);
         }
+        // 10,11,12: one-hot of the biome the creature currently occupies.
+        inp[10 + self.biomes.at(c.x, c.y).index()] = 1.0;
         inp
     }
 
@@ -264,11 +274,14 @@ impl World {
     fn apply_movement(&mut self, actions: &[BrainOutputs]) {
         let cfg = self.cfg;
         for (c, a) in self.creatures.iter_mut().zip(actions) {
+            // Biome is read at the pre-move position (start of the phase);
+            // deterministic either way, pre-move keeps the read outside the mutate.
+            let move_mult = self.biomes.at(c.x, c.y).params(&cfg).move_cost_mult;
             c.heading = (c.heading + a.turn * cfg.max_turn).rem_euclid(std::f32::consts::TAU);
             let speed = a.thrust * cfg.max_speed * c.genome.speed_bias();
             c.x = (c.x + c.heading.cos() * speed).rem_euclid(cfg.world_size);
             c.y = (c.y + c.heading.sin() * speed).rem_euclid(cfg.world_size);
-            let cost = cfg.move_cost * speed * c.size();
+            let cost = cfg.move_cost * speed * c.size() * move_mult;
             c.energy -= cost;
             self.ledger.outflow += cost as f64;
         }
@@ -277,7 +290,8 @@ impl World {
     fn metabolize(&mut self) {
         let cfg = self.cfg;
         for c in self.creatures.iter_mut() {
-            let upkeep = cfg.metabolism * c.size() * c.genome.efficiency().sqrt();
+            let metab_mult = self.biomes.at(c.x, c.y).params(&cfg).metabolism_mult;
+            let upkeep = cfg.metabolism * c.size() * c.genome.efficiency().sqrt() * metab_mult;
             c.energy -= upkeep;
             self.ledger.outflow += upkeep as f64;
             c.age += 1;
@@ -526,6 +540,29 @@ mod tests {
         let a = World::new(7, Config::default()).unwrap();
         let b = World::new(8, Config::default()).unwrap();
         assert_ne!(a.state_hash(), b.state_hash());
+    }
+
+    #[test]
+    fn senses_biome_one_hot() {
+        let cfg = Config::default();
+        let mut w = World::new(21, cfg).unwrap();
+        // inputs 0..10 stay as v1; inputs 10,11,12 are a one-hot of the biome
+        // at the creature's position: exactly one 1.0, the other two 0.0.
+        let mut saw_each = [false; 3];
+        for i in 0..w.creatures.len() {
+            let (x, y) = (w.creatures[i].x, w.creatures[i].y);
+            let kind = w.biomes.at(x, y);
+            let inp = w.senses(i);
+            let onehot = [inp[10], inp[11], inp[12]];
+            let hot = onehot.iter().filter(|&&v| v == 1.0).count();
+            let cold = onehot.iter().filter(|&&v| v == 0.0).count();
+            assert_eq!(hot, 1, "exactly one biome input hot");
+            assert_eq!(cold, 2, "the other two biome inputs are 0.0");
+            assert_eq!(onehot[kind.index()], 1.0, "hot index matches biomes.at()");
+            saw_each[kind.index()] = true;
+        }
+        // sanity: the default population lands in more than one biome
+        assert!(saw_each.iter().filter(|&&b| b).count() >= 2, "population spans biomes");
     }
 
     #[test]
