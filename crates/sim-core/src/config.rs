@@ -46,15 +46,21 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            world_size: 4096.0,
+            // Larger, sparser world + slower creatures ⇒ each biome region is
+            // large relative to a creature's lifetime movement, so migration
+            // (gene flow) is low enough for local trait adaptation. Food rate is
+            // NOT scaled with area (a denser, well-fed world converges to one
+            // small-fast grazer); the moderate density keeps competition up and
+            // a living population ~350-900. See reference_world_speciates().
+            world_size: 6144.0,
             initial_creatures: 300,
-            initial_food: 4000,
-            food_patches: 12,
-            patch_sigma: 200.0,
+            initial_food: 5000,
+            food_patches: 20,
+            patch_sigma: 250.0,
             patch_drift: 0.05,
             food_energy: 30.0,
-            food_per_tick: 2.0,
-            max_food: 20_000,
+            food_per_tick: 3.0,
+            max_food: 35_000,
             sense_radius: 160.0,
             eat_radius: 8.0,
             bite_range: 12.0,
@@ -63,7 +69,7 @@ impl Default for Config {
             bite_cost: 2.0,
             metabolism: 0.15,
             move_cost: 0.05,
-            max_speed: 3.0,
+            max_speed: 2.0,
             max_turn: 0.3,
             max_energy_per_size: 200.0,
             repro_threshold_per_size: 150.0,
@@ -73,24 +79,32 @@ impl Default for Config {
             saltation_prob: 0.01,
             saltation_sigma: 0.5,
             hue_sigma: 0.008,
-            biome_seeds: 7,
+            // 3 seeds ⇒ one large Voronoi region per kind, so a creature can
+            // live its whole life in one biome (larger regions relative to
+            // lifetime movement is the strongest gene-flow lever). Multipliers
+            // below are the Chunk-B tuning result: cheap-move + food-rich Plains
+            // lets large-bodied grazers win, very expensive-move Forest forces
+            // small darters, harsh-metabolism Tundra punishes large bodies. The
+            // strongest emergent split is SIZE (Plains ~2× Forest) with a
+            // secondary Forest speed split. See reference_world_speciates().
+            biome_seeds: 3,
             biome_tile_res: 128,
             biomes: [
-                // Plains: cheap running → rewards speed, lean
+                // Plains: cheap running, rich food → large-bodied grazers
                 BiomeParams {
-                    move_cost_mult: 0.6,
+                    move_cost_mult: 0.25,
                     metabolism_mult: 1.0,
-                    food_richness_mult: 1.0,
+                    food_richness_mult: 1.6,
                     color: [0.20, 0.60, 0.50], // teal-green
                 },
-                // Forest: running costly, food rich → rewards small + efficient
+                // Forest: running very costly, leaner food → small, slow residents
                 BiomeParams {
-                    move_cost_mult: 1.8,
+                    move_cost_mult: 5.0,
                     metabolism_mult: 1.0,
-                    food_richness_mult: 1.4,
+                    food_richness_mult: 1.1,
                     color: [0.10, 0.40, 0.15], // deep green
                 },
-                // Tundra: high drain, rich food → rewards large + efficient
+                // Tundra: high metabolic drain → punishes large bodies
                 BiomeParams {
                     move_cost_mult: 1.0,
                     metabolism_mult: 2.0,
