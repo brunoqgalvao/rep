@@ -2,11 +2,11 @@
 //! Weight layout (flat array): [input→hidden weights (h-major)][hidden biases]
 //! [hidden→output weights (o-major)][output biases].
 
-pub const N_INPUTS: usize = 10;
+pub const N_INPUTS: usize = 13; // 10 v1 senses + 3-input one-hot biome sense
 pub const N_HIDDEN: usize = 6;
 pub const N_OUTPUTS: usize = 3;
 pub const BRAIN_WEIGHTS: usize =
-    N_INPUTS * N_HIDDEN + N_HIDDEN + N_HIDDEN * N_OUTPUTS + N_OUTPUTS; // 87
+    N_INPUTS * N_HIDDEN + N_HIDDEN + N_HIDDEN * N_OUTPUTS + N_OUTPUTS; // 105
 
 pub struct BrainOutputs {
     pub turn: f32,   // [-1, 1]
@@ -48,8 +48,8 @@ mod tests {
     use crate::rng::Pcg32;
 
     #[test]
-    fn weight_count_is_87() {
-        assert_eq!(BRAIN_WEIGHTS, 87);
+    fn weight_count_is_105() {
+        assert_eq!(BRAIN_WEIGHTS, 105); // 13*6 + 6 + 6*3 + 3
     }
 
     #[test]

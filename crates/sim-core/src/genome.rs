@@ -1,4 +1,4 @@
-//! Genome = 4 body genes + 87 brain weights. Asexual reproduction with
+//! Genome = 4 body genes + 105 brain weights. Asexual reproduction with
 //! gaussian jitter + rare saltation. Hue is fitness-neutral lineage dye.
 
 use crate::brain::BRAIN_WEIGHTS;
