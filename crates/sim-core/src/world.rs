@@ -260,8 +260,11 @@ impl World {
             inp[8] = 1.0 - d2.sqrt() / cfg.sense_radius;
             inp[9] = (o.size() / c.size()).ln().clamp(-1.0, 1.0);
         }
-        // 10,11,12: one-hot of the biome the creature currently occupies.
-        inp[10 + self.biomes.at(c.x, c.y).index()] = 1.0;
+        // The biome one-hot occupies the last 3 inputs (one 1.0 for the
+        // creature's current kind). Keep it flush with the input vector's tail.
+        const BIOME_SENSE_BASE: usize = 10;
+        debug_assert!(BIOME_SENSE_BASE + 3 == N_INPUTS);
+        inp[BIOME_SENSE_BASE + self.biomes.at(c.x, c.y).index()] = 1.0;
         inp
     }
 
@@ -290,6 +293,10 @@ impl World {
     fn metabolize(&mut self) {
         let cfg = self.cfg;
         for c in self.creatures.iter_mut() {
+            // Samples the biome at the post-move position (metabolize runs after
+            // apply_movement); movement/senses sample the pre-move position. A
+            // documented, deterministic split — a creature pays movement in the
+            // biome it left and upkeep in the biome it arrived in.
             let metab_mult = self.biomes.at(c.x, c.y).params(&cfg).metabolism_mult;
             let upkeep = cfg.metabolism * c.size() * c.genome.efficiency().sqrt() * metab_mult;
             c.energy -= upkeep;

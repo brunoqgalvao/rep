@@ -5,4 +5,5 @@ pub mod genome;
 pub mod grid;
 pub mod render;
 pub mod rng;
+pub mod stats;
 pub mod world;
