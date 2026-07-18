@@ -1,6 +1,8 @@
 //! Every tuning constant in one place. Defaults are the "reference world";
 //! the balance example (Task 12) is how you re-tune them.
 
+use crate::biome::BiomeParams;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     // world
@@ -35,6 +37,10 @@ pub struct Config {
     pub saltation_prob: f32,
     pub saltation_sigma: f32,
     pub hue_sigma: f32,
+    // biomes
+    pub biome_seeds: u32,        // number of Voronoi seed points on the torus
+    pub biome_tile_res: u32,     // tile-map resolution (res × res u8 lookup)
+    pub biomes: [BiomeParams; 3], // per-kind economics + display color (index by BiomeKind)
 }
 
 impl Default for Config {
@@ -67,6 +73,31 @@ impl Default for Config {
             saltation_prob: 0.01,
             saltation_sigma: 0.5,
             hue_sigma: 0.008,
+            biome_seeds: 7,
+            biome_tile_res: 128,
+            biomes: [
+                // Plains: cheap running → rewards speed, lean
+                BiomeParams {
+                    move_cost_mult: 0.6,
+                    metabolism_mult: 1.0,
+                    food_richness_mult: 1.0,
+                    color: [0.20, 0.60, 0.50], // teal-green
+                },
+                // Forest: running costly, food rich → rewards small + efficient
+                BiomeParams {
+                    move_cost_mult: 1.8,
+                    metabolism_mult: 1.0,
+                    food_richness_mult: 1.4,
+                    color: [0.10, 0.40, 0.15], // deep green
+                },
+                // Tundra: high drain, rich food → rewards large + efficient
+                BiomeParams {
+                    move_cost_mult: 1.0,
+                    metabolism_mult: 2.0,
+                    food_richness_mult: 1.6,
+                    color: [0.70, 0.85, 0.95], // pale blue
+                },
+            ],
         }
     }
 }
@@ -119,6 +150,27 @@ impl Config {
         if self.sense_radius * 2.0 > self.world_size {
             return Err("world_size must be > 2 × sense_radius".into());
         }
+        for (i, b) in self.biomes.iter().enumerate() {
+            let mults: &[(f32, &str)] = &[
+                (b.move_cost_mult, "move_cost_mult"),
+                (b.metabolism_mult, "metabolism_mult"),
+                (b.food_richness_mult, "food_richness_mult"),
+            ];
+            for (v, name) in mults {
+                if !(v.is_finite() && *v > 0.0) {
+                    return Err(format!("biomes[{i}].{name} must be finite and > 0, got {v}"));
+                }
+            }
+        }
+        if self.biome_seeds < 3 {
+            return Err(format!("biome_seeds must be >= 3, got {}", self.biome_seeds));
+        }
+        if !(8..=1024).contains(&self.biome_tile_res) {
+            return Err(format!(
+                "biome_tile_res must be in 8..=1024, got {}",
+                self.biome_tile_res
+            ));
+        }
         Ok(())
     }
 }
@@ -150,6 +202,33 @@ mod tests {
     fn rejects_zero_population() {
         let mut c = Config::default();
         c.initial_creatures = 0;
+        assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_bad_biome_mult() {
+        let mut c = Config::default();
+        c.biomes[1].move_cost_mult = 0.0;
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.biomes[2].metabolism_mult = f32::NAN;
+        assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_too_few_biome_seeds() {
+        let mut c = Config::default();
+        c.biome_seeds = 2;
+        assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_bad_biome_res() {
+        let mut c = Config::default();
+        c.biome_tile_res = 4;
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.biome_tile_res = 2048;
         assert!(c.validate().is_err());
     }
 }
