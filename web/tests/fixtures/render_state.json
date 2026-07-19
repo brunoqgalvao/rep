@@ -1,3 +1,3 @@
-{"tick":50,"creatureCount":249,"foodCount":4057,"extinct":false,
-"creature0":{"x":3250.275,"y":1106.2632,"heading":5.5274715,"radius":4.612881,"hue":0.88805974,"energyFrac":0.29429537},
-"food0":{"x":3954.9438,"y":731.8694,"amountFrac":1}}
+{"tick":50,"creatureCount":233,"foodCount":5178,"extinct":false,
+"creature0":{"x":3250.154,"y":1825.7346,"heading":0.5493722,"radius":3.8778777,"hue":0.14414746,"energyFrac":0.3747227},
+"food0":{"x":3161.546,"y":4054.0056,"amountFrac":1.6}}
