@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn senses_biome_one_hot() {
         let cfg = Config::default();
-        let mut w = World::new(21, cfg).unwrap();
+        let w = World::new(21, cfg).unwrap();
         // inputs 0..10 stay as v1; inputs 10,11,12 are a one-hot of the biome
         // at the creature's position: exactly one 1.0, the other two 0.0.
         let mut saw_each = [false; 3];

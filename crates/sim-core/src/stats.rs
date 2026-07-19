@@ -1,9 +1,15 @@
-//! Monitoring: per-biome trait aggregation and a deterministic species count.
+//! Monitoring: per-biome trait aggregation and a deterministic morph count.
 //!
-//! `species_count` runs a k-means-elbow over a deterministic sample of the
-//! population's normalized (size, speed, efficiency) traits — the number that
-//! reads "1" when the world runs one strategy and "2–3" once biomes carve out
-//! distinct niches. It is the proof the feature works.
+//! `species_count` reports the number of *separated* trait clusters in the
+//! population — its normalized (size, speed, efficiency) morphs. A single
+//! cohesive population, even one smeared along a continuous efficiency gradient,
+//! reads **1**; the count rises only when genuinely distinct morphs open a gap
+//! in trait space. It is computed by a k-means-elbow over a deterministic
+//! sample, with a cluster-separation gate on top of the SSE elbow: a k-way
+//! split is accepted only if the k centroids are mutually far apart (min
+//! pairwise distance > `SEP_THRESHOLD` in normalized [0,1]³ trait space).
+//! Without that gate k-means will bisect a smooth continuum by SSE alone and
+//! over-report; with it, "species detected" reads 1 for one morph.
 
 use crate::biome::BiomeKind;
 use crate::genome::{EFF_MAX, EFF_MIN, SIZE_MAX, SIZE_MIN, SPEED_MAX, SPEED_MIN};
@@ -39,6 +45,15 @@ const SPECIES_RNG_SALT: u64 = 0x9E37_79B9_7F4A_7C15;
 const SAMPLE_CAP: usize = 1500;
 /// Minimum SSE improvement a split must buy to justify one more cluster.
 const ELBOW_MIN_IMPROVEMENT: f32 = 0.25;
+/// A k-way split is real only if the closest pair of centroids is at least this
+/// far apart in normalized [0,1]³ trait space. A genuine morph gap (e.g. the
+/// large-grazer / small-darter body-size split) clears it; a cohesive blob —
+/// even one smeared along a speed or efficiency cline, whose k-means bisection
+/// still leaves centroids well under half a trait-axis apart — does not, so it
+/// reads as one morph. Tuned to the reference world: converged populations and
+/// spatial clines land at centroid gaps ≤ ~0.49, while a real body-size split
+/// opens a gap ≥ ~0.7, so 0.55 cleanly separates the two.
+const SEP_THRESHOLD: f32 = 0.55;
 /// Lloyd refinement passes per k-means run.
 const LLOYD_ITERS: usize = 30;
 /// Largest k the elbow search considers.
@@ -47,8 +62,10 @@ const MAX_K: usize = 4;
 /// Per-biome means + species count. Empty biomes report population 0 and zero
 /// means. Dead creatures (marked mid-tick, compacted at tick end) are excluded.
 pub fn world_stats(w: &World) -> WorldStats {
-    // Running sums per biome index: [size, speed, efficiency, hue].
-    let mut sums = [[0.0f64; 4]; 3];
+    // Running sums per biome index: [size, speed, efficiency, hue_cos, hue_sin].
+    // Hue is an angle (0..1 → 0..2π); accumulate it as unit vectors so the mean
+    // is a circular mean, not an arithmetic one that averages across the seam.
+    let mut sums = [[0.0f64; 5]; 3];
     let mut counts = [0u32; 3];
     let mut total = 0u32;
     for c in w.creatures.iter().filter(|c| !c.dead) {
@@ -56,7 +73,9 @@ pub fn world_stats(w: &World) -> WorldStats {
         sums[bi][0] += c.genome.size() as f64;
         sums[bi][1] += c.genome.speed_bias() as f64;
         sums[bi][2] += c.genome.efficiency() as f64;
-        sums[bi][3] += c.genome.hue() as f64;
+        let theta = c.genome.hue() as f64 * std::f64::consts::TAU;
+        sums[bi][3] += theta.cos();
+        sums[bi][4] += theta.sin();
         counts[bi] += 1;
         total += 1;
     }
@@ -82,7 +101,7 @@ pub fn world_stats(w: &World) -> WorldStats {
                     mean_size: (sums[bi][0] / nf) as f32,
                     mean_speed: (sums[bi][1] / nf) as f32,
                     mean_efficiency: (sums[bi][2] / nf) as f32,
-                    dominant_hue: (sums[bi][3] / nf) as f32,
+                    dominant_hue: circular_mean_hue(sums[bi][3], sums[bi][4]),
                 }
             }
         })
@@ -140,9 +159,35 @@ fn nearest_d2(p: &[f32; 3], centroids: &[[f32; 3]]) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
+/// Map circular-mean accumulators (Σcos, Σsin over hue angles) back to a hue in
+/// [0,1). A near-zero resultant (antipodal hues cancel) has no meaningful
+/// direction, so fall back to 0.0.
+fn circular_mean_hue(cos_sum: f64, sin_sum: f64) -> f32 {
+    if cos_sum.hypot(sin_sum) < 1e-9 {
+        return 0.0;
+    }
+    (sin_sum.atan2(cos_sum) / std::f64::consts::TAU).rem_euclid(1.0) as f32
+}
+
+/// Smallest distance between any two centroids (their separation). Called only
+/// with ≥ 2 centroids.
+fn min_pairwise_centroid_dist(centroids: &[[f32; 3]]) -> f32 {
+    let mut m = f32::INFINITY;
+    for i in 0..centroids.len() {
+        for j in (i + 1)..centroids.len() {
+            let d = dist2(&centroids[i], &centroids[j]).sqrt();
+            if d < m {
+                m = d;
+            }
+        }
+    }
+    m
+}
+
 /// One k-means run (k-means++ seeding, `LLOYD_ITERS` Lloyd passes) returning the
-/// resulting SSE (sum of squared point→centroid distances). Assumes k <= n.
-fn kmeans(pts: &[[f32; 3]], k: usize, rng: &mut Pcg32) -> f32 {
+/// final centroids and the resulting SSE (sum of squared point→centroid
+/// distances). Assumes k <= n.
+fn kmeans(pts: &[[f32; 3]], k: usize, rng: &mut Pcg32) -> (Vec<[f32; 3]>, f32) {
     let n = pts.len();
     // k-means++ seeding: first centroid uniform, each next weighted by squared
     // distance to the nearest chosen centroid.
@@ -211,11 +256,15 @@ fn kmeans(pts: &[[f32; 3]], k: usize, rng: &mut Pcg32) -> f32 {
             // Empty clusters keep their previous centroid.
         }
     }
-    pts.iter().map(|p| nearest_d2(p, &centroids)).sum()
+    let sse = pts.iter().map(|p| nearest_d2(p, &centroids)).sum();
+    (centroids, sse)
 }
 
-/// Smallest k in 1..=min(MAX_K, n) past which an added cluster fails to cut SSE
-/// by at least `ELBOW_MIN_IMPROVEMENT`; MAX_K if every split keeps paying off.
+/// Number of separated trait clusters (morphs). Grows k from 1 only while each
+/// split both cuts SSE by ≥ `ELBOW_MIN_IMPROVEMENT` (the elbow) AND yields
+/// centroids that are all ≥ `SEP_THRESHOLD` apart (real separation). Either gate
+/// failing stops the growth, so a smooth continuum — which the SSE elbow alone
+/// would keep bisecting — reads as one morph.
 fn elbow(pts: &[[f32; 3]], seed: u64) -> u32 {
     let n = pts.len();
     if n == 0 {
@@ -227,19 +276,22 @@ fn elbow(pts: &[[f32; 3]], seed: u64) -> u32 {
     let k_max = MAX_K.min(n);
     let mut rng = Pcg32::new(seed, 54);
     let mut prev = f32::INFINITY;
+    let mut best = 1u32;
     for k in 1..=k_max {
-        let sse = kmeans(pts, k, &mut rng);
+        let (centroids, sse) = kmeans(pts, k, &mut rng);
         if k >= 2 {
             // Once a cluster fits its points exactly (prev ~ 0), further splits
-            // buy nothing — treat improvement as zero and stop.
+            // buy nothing — treat improvement as zero.
             let improvement = if prev <= 1e-9 { 0.0 } else { 1.0 - sse / prev };
-            if improvement < ELBOW_MIN_IMPROVEMENT {
-                return (k - 1) as u32;
+            let separation = min_pairwise_centroid_dist(&centroids);
+            if improvement < ELBOW_MIN_IMPROVEMENT || separation < SEP_THRESHOLD {
+                break;
             }
+            best = k as u32;
         }
         prev = sse;
     }
-    k_max as u32
+    best
 }
 
 #[cfg(test)]
@@ -255,15 +307,18 @@ mod tests {
         let w = World::new(42, cfg).unwrap();
         let stats = world_stats(&w);
 
-        // Brute-force the same buckets independently.
-        let mut sums = [[0.0f64; 4]; 3];
+        // Brute-force the same buckets independently. Hue is a circular mean
+        // (atan2 of summed unit vectors), matching world_stats.
+        let mut sums = [[0.0f64; 5]; 3]; // size, speed, eff, hue_cos, hue_sin
         let mut counts = [0u32; 3];
         for c in &w.creatures {
             let bi = w.biomes.at(c.x, c.y).index();
             sums[bi][0] += c.genome.size() as f64;
             sums[bi][1] += c.genome.speed_bias() as f64;
             sums[bi][2] += c.genome.efficiency() as f64;
-            sums[bi][3] += c.genome.hue() as f64;
+            let theta = c.genome.hue() as f64 * std::f64::consts::TAU;
+            sums[bi][3] += theta.cos();
+            sums[bi][4] += theta.sin();
             counts[bi] += 1;
         }
         assert_eq!(stats.total_population, counts.iter().sum::<u32>());
@@ -276,7 +331,8 @@ mod tests {
                 assert!((bs.mean_size - (sums[k][0] / nf) as f32).abs() < 1e-5);
                 assert!((bs.mean_speed - (sums[k][1] / nf) as f32).abs() < 1e-5);
                 assert!((bs.mean_efficiency - (sums[k][2] / nf) as f32).abs() < 1e-5);
-                assert!((bs.dominant_hue - (sums[k][3] / nf) as f32).abs() < 1e-5);
+                let hue = circular_mean_hue(sums[k][3], sums[k][4]);
+                assert!((bs.dominant_hue - hue).abs() < 1e-5);
             }
         }
     }
@@ -322,6 +378,23 @@ mod tests {
         assert_eq!(world_stats(&w).species, a);
     }
 
+    #[test]
+    fn circular_hue_mean_handles_the_seam() {
+        // Hues 0.98 and 0.02 straddle the 0/1 seam; their representative color is
+        // ~0.0 (red), not the arithmetic 0.5 (cyan) that no creature has.
+        let a = 0.98f64 * std::f64::consts::TAU;
+        let b = 0.02f64 * std::f64::consts::TAU;
+        let cos_sum = a.cos() + b.cos();
+        let sin_sum = a.sin() + b.sin();
+        let hue = circular_mean_hue(cos_sum, sin_sum);
+        assert!(hue < 0.03 || hue > 0.97, "seam hue should be near 0, got {hue}");
+        // A plain cluster of hues averages to their middle as usual.
+        let c = 0.30f64 * std::f64::consts::TAU;
+        let d = 0.40f64 * std::f64::consts::TAU;
+        let mid = circular_mean_hue(c.cos() + d.cos(), c.sin() + d.sin());
+        assert!((mid - 0.35).abs() < 1e-4, "expected ~0.35, got {mid}");
+    }
+
     // Build a Gaussian-jittered cluster of `n` points around `center`. Gaussian
     // (not uniform) because real populations pool Gaussian-ish around an optimum
     // — and a uniform blob sits exactly on the 0.25 elbow boundary, an unstable
@@ -353,6 +426,16 @@ mod tests {
         let mut rng = Pcg32::new(2, 54);
         let pts = cluster([0.5, 0.5, 0.5], 0.05, 200, &mut rng);
         assert_eq!(elbow(&pts, 999), 1);
+    }
+
+    #[test]
+    fn separation_gate_collapses_a_continuum() {
+        // A smooth spread along one axis (no gap) is one morph. The SSE elbow
+        // alone would keep bisecting it (SSE ∝ 1/k² for a continuum); the
+        // separation gate — centroids never a real gap apart — collapses it to 1.
+        let mut rng = Pcg32::new(8, 54);
+        let pts: Vec<[f32; 3]> = (0..300).map(|_| [rng.next_f32(), 0.5, 0.5]).collect();
+        assert_eq!(elbow(&pts, 55), 1);
     }
 
     #[test]
