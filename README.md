@@ -18,7 +18,7 @@ Above ~5k creatures the simulation *tick* — the neighbor queries, not the
 renderer — becomes the bottleneck. See the "Deviations from spec" note in the
 plan for measured tick timings.
 
-![The simulator running: distinct color lineages foraging across the torus world, with the HUD, live population stats, and the population sparkline](docs/screenshot.png)
+![The simulator running at 64× on the default seed: three tinted biome regions (teal-green Plains, deep-green Forest, pale-blue Tundra) tiling across the torus, creatures foraging on top, and the per-biome + species-count panel top-left reading "species detected: 2" with differing mean traits per biome](docs/screenshot.png)
 
 ## Quickstart
 
@@ -58,9 +58,10 @@ Three layers, each with a single responsibility and a narrow seam to the next:
    finished drawing back to the worker as a *transferable* with a request to
    run K ticks and refill it — two buffers circulate, so the renderer always
    holds one while the other is in flight, and ownership transfer *is* the
-   back-pressure. The **renderer** (`renderer.ts`) draws creatures (one
-   instanced call) and food (a second) in WebGL2; **`ui.ts`** is the HUD,
-   sparkline, inspector, and banners; **`camera.ts`** does pan/zoom and
+   back-pressure. The **renderer** (`renderer.ts`) draws the biome-tint background
+   (a full-screen quad sampling the tile map), then food, then creatures (one
+   instanced call) in WebGL2; **`ui.ts`** is the HUD, sparkline, inspector, the
+   per-biome + species panel, and banners; **`camera.ts`** does pan/zoom and
    screen↔world math.
 
 The render state crosses the worker boundary as a double-buffered binary
@@ -109,7 +110,59 @@ cargo run -p sim-core --release --example balance 42 30000
 #                                          ^seed ^ticks
 ```
 
-## Spec & plan
+## v2 — Biomes & speciation
+
+v1 evolved **one** strategy on every seed: a small, fast forager. A homogeneous
+world has a single niche, so directional selection drives everyone to one peak.
+v2 breaks that symmetry.
+
+**What changed:**
+
+- **Three biomes** — `Plains`, `Forest`, `Tundra` — laid out as Voronoi cells on
+  the torus (nearest of a handful of PRNG-placed seed points; a static
+  128×128 tile map for O(1) lookup). Each biome has its own economics
+  (`move_cost`, `metabolism`, `food_richness` multipliers) that reward
+  **different body plans**: cheap-running, food-rich **Plains** favor
+  large-bodied grazers; very-expensive-running **Forest** forces small, lean
+  residents; harsh-metabolism **Tundra** punishes large bodies. Movement,
+  metabolism, and food-spawn energy all read the local biome (every change still
+  passes through the energy ledger, so conservation holds).
+- **Brain biome-sense** — the net gains a 3-input one-hot "which biome am I in"
+  (10→**13 inputs**, 87→**105 weights**), so habitat-linked behavior can evolve.
+- **Monitoring** — a dark-blended biome-tint background (the map exported once at
+  init and drawn as a torus-wrapped textured quad) and a live ~4 Hz panel:
+  per-biome population and mean size/speed/efficiency, plus a top-level
+  **species count** (k-means-elbow over normalized traits with a
+  cluster-separation gate).
+
+**The honest finding.** Biomes reliably create **spatial trait
+differentiation** — the per-biome means separate (e.g. Plains creatures run
+larger than Forest ones), and you can watch it happen live in the panel. But a
+*genuine tell-apart morph* — a real gap in trait space, not just a shifted mean
+— is harder: it emerges on roughly **one seed in three**, and always on the
+**body-size axis** (big Plains grazers vs. small Forest darters). Seeds **3** and
+**4** show it clearly; the default seed is **4**. Even there the large-grazer
+morph is intermittent: the population often collapses back toward the single
+small-fast forager, so the split flickers in and out over a run rather than
+locking in.
+
+This is exactly what the **species count** is built to report honestly: it reads
+**1** for a single morph or a smooth cline (a shifted-but-cohesive population —
+the separation gate refuses to bisect a continuum), and rises to **2** only when
+a real trait-space gap opens. Watching it toggle 1↔2 at 64× *is* the speciation
+signal.
+
+**Next lever (deferred).** The strongest remaining knob for robust, locked-in
+speciation is a **border-gradient brain input** (distance/direction to the
+nearest biome edge), which would let "return home" behavior evolve and cut the
+migration that keeps re-mixing the gene pool. It was left out of v2 to keep the
+genome change small; the environment-culls-migrants pressure plus the one-hot
+sense were enough to make divergence visible, which was the v2 goal.
+
+- Design spec: [`docs/superpowers/specs/2026-07-18-biomes-speciation-design.md`](docs/superpowers/specs/2026-07-18-biomes-speciation-design.md)
+- Implementation plan: [`docs/superpowers/plans/2026-07-18-biomes-speciation.md`](docs/superpowers/plans/2026-07-18-biomes-speciation.md)
+
+## Spec & plan (v1)
 
 - Design spec: [`docs/superpowers/specs/2026-07-16-alife-simulator-design.md`](docs/superpowers/specs/2026-07-16-alife-simulator-design.md)
 - Implementation plan: [`docs/superpowers/plans/2026-07-16-alife-simulator.md`](docs/superpowers/plans/2026-07-16-alife-simulator.md)
