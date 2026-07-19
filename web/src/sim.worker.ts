@@ -13,6 +13,18 @@ function fail(e: unknown) {
   post({ type: "error", message: e instanceof Error ? e.message : String(e) });
 }
 
+// The biome tile map is static for a world, so we ship it once — right after
+// `ready` — on both init and restart. `biome_map()` returns a fresh owned copy
+// (NOT the render-buffer pointer), so transferring its buffer is safe.
+function postBiomeMap(s: Sim) {
+  const tiles = s.biome_map();
+  const colors = s.biome_colors();
+  post({ type: "biomeMap", res: s.biome_map_res(), tiles, colors }, [
+    tiles.buffer,
+    colors.buffer,
+  ]);
+}
+
 self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
   const msg = ev.data;
   try {
@@ -23,6 +35,7 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
         abundance = msg.foodAbundance;
         sim = new Sim(msg.seed >>> 0, abundance);
         post({ type: "ready", worldSize: sim.world_size() });
+        postBiomeMap(sim);
         break;
       }
       case "restart": {
@@ -35,6 +48,7 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
         if (sim) sim.free();
         sim = next;
         post({ type: "ready", worldSize: sim.world_size() });
+        postBiomeMap(sim);
         break;
       }
       case "frame": {
@@ -61,6 +75,15 @@ self.onmessage = async (ev: MessageEvent<MainToWorker>) => {
         break;
       case "inspect":
         post({ type: "inspectResult", json: sim?.inspect(msg.id) ?? null });
+        break;
+      case "stats":
+        // Polled ~4 Hz off the render hot path (like inspect). "{}" keeps the
+        // UI JSON.parse safe before a sim exists.
+        post({ type: "stats", json: sim?.stats() ?? "{}" });
+        break;
+      case "biomeMap":
+        // Explicit re-request path (main normally gets the map pushed on ready).
+        if (sim) postBiomeMap(sim);
         break;
     }
   } catch (e) {
