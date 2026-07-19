@@ -80,4 +80,32 @@ impl Sim {
             .inspect(id as u64)
             .and_then(|s| serde_json::to_string(&s).ok())
     }
+
+    /// Tile resolution of the static biome map (`res`, so `res*res` tiles).
+    pub fn biome_map_res(&self) -> u32 {
+        self.world.biomes.res()
+    }
+
+    /// The biome tile map as a copy: `res*res` bytes, each a `BiomeKind` index
+    /// (0..3). wasm-bindgen marshals this into a fresh JS `Uint8Array`. Static
+    /// for a given world, so fetch once at init.
+    pub fn biome_map(&self) -> Vec<u8> {
+        self.world.biomes.tiles().to_vec()
+    }
+
+    /// Per-biome display colors, flattened RGB for kinds 0,1,2 → 9 f32
+    /// (`[r0,g0,b0, r1,g1,b1, r2,g2,b2]`). Marshalled as a JS `Float32Array`.
+    pub fn biome_colors(&self) -> Vec<f32> {
+        let mut out = Vec::with_capacity(9);
+        for k in 0..3 {
+            out.extend_from_slice(&self.world.cfg.biomes[k].color);
+        }
+        out
+    }
+
+    /// JSON snapshot of the world's monitoring stats (tick, total population,
+    /// species count, per-biome trait means), or null on serialization failure.
+    pub fn stats(&self) -> Option<String> {
+        serde_json::to_string(&sim_core::stats::world_stats(&self.world)).ok()
+    }
 }
