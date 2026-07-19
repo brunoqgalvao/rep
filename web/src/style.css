@@ -55,6 +55,41 @@ body {
   background: rgba(0, 0, 0, 0.25);
   border-radius: 4px;
 }
+#biomes {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  min-width: 240px;
+  padding: 8px 12px 10px;
+  background: rgba(12, 16, 22, 0.85);
+  border: 1px solid #2a3746;
+  border-radius: 6px;
+  backdrop-filter: blur(6px);
+  font-variant-numeric: tabular-nums;
+}
+.biome-head {
+  color: #7d8a99;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+}
+.biome-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.biome-name {
+  width: 3.6em;
+  font-weight: 600;
+}
+.biome-stat {
+  margin-left: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  opacity: 0.9;
+}
 #inspector {
   position: fixed;
   top: 14px;

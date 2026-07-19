@@ -16,11 +16,14 @@
       <button id="playpause" title="space">⏸</button>
       <label>speed <input id="speed" type="range" min="0" max="6" value="0" /> <span id="speedval">1×</span></label>
       <label>food <input id="food" type="range" min="0" max="400" value="100" /></label>
-      <label>seed <input id="seed" type="number" value="42" style="width:6em" /></label>
+      <!-- default seed 4: evolves a clear body-size split (big Plains grazers vs
+           small Forest darters), so the out-of-the-box view actually speciates -->
+      <label>seed <input id="seed" type="number" value="4" style="width:6em" /></label>
       <button id="restart">restart</button>
       <span id="stats"></span>
       <canvas id="spark" width="220" height="36"></canvas>
     </div>
+    <div id="biomes" hidden></div>
     <div id="inspector" hidden></div>
     <div id="banner" hidden></div>
     <script type="module" src="/src/main.ts"></script>

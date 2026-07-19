@@ -71,6 +71,13 @@ worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
       if (h.extinct) ui.showExtinct();
       break;
     }
+    case "biomeMap":
+      // Static per-world map: pushed once by the worker after each `ready`.
+      renderer.setBiomeMap(msg.res, msg.tiles, msg.colors);
+      break;
+    case "stats":
+      ui.onStats(msg.json);
+      break;
     case "inspectResult":
       ui.onInspectResult(msg.json);
       break;
@@ -80,7 +87,12 @@ worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
   }
 };
 
-send({ type: "init", seed: 42, foodAbundance: 1.0 });
+// default seed 4: evolves a clear body-size split (big Plains grazers vs small
+// Forest darters), so the out-of-the-box view actually speciates.
+send({ type: "init", seed: 4, foodAbundance: 1.0 });
+
+// Poll per-biome + species stats ~4 Hz, off the render hot path (like inspect).
+setInterval(() => send({ type: "stats" }), 250);
 
 // --- canvas ownership: pan/zoom/inspect + keep the drawing buffer at window size ---
 const resize = () => renderer.resize(window.innerWidth, window.innerHeight);

@@ -41,6 +41,31 @@ function clearBannerImpl(): void {
   el.hidden = true;
 }
 
+/** Mirrors sim-core's stats::BiomeStat / WorldStats (serde JSON). */
+interface BiomeStat {
+  kind: number;
+  population: number;
+  mean_size: number;
+  mean_speed: number;
+  mean_efficiency: number;
+  dominant_hue: number;
+}
+interface WorldStats {
+  tick: number;
+  total_population: number;
+  species: number;
+  biomes: BiomeStat[];
+}
+
+// Biome identity colors (match config.rs cfg.biomes[k].color and the map tint),
+// indexed by BiomeKind 0/1/2, as CSS rgb strings for the swatches.
+const BIOME_NAMES = ["Plains", "Forest", "Tundra"];
+const BIOME_COLORS = [
+  "rgb(51, 153, 128)", // Plains  teal-green  [0.20,0.60,0.50]
+  "rgb(26, 102, 38)", // Forest  deep green  [0.10,0.40,0.15]
+  "rgb(179, 217, 242)", // Tundra  pale blue   [0.70,0.85,0.95]
+];
+
 /** Mirrors sim-core's Snapshot (serde JSON) — see world.rs `struct Snapshot`. */
 interface Snapshot {
   id: number;
@@ -91,6 +116,7 @@ export function initUI(handlers: UIHandlers) {
   const statsEl = byId<HTMLSpanElement>("stats");
   const spark = byId<HTMLCanvasElement>("spark");
   const inspector = byId<HTMLDivElement>("inspector");
+  const biomesEl = byId<HTMLDivElement>("biomes");
 
   // --- play / pause (button + spacebar) ---
   let playing = true;
@@ -319,6 +345,49 @@ export function initUI(handlers: UIHandlers) {
     startRefresh();
   };
 
+  // --- per-biome + species-count panel, fed by ~4 Hz `stats` arrivals ---
+  const fmt = (n: number) => (Number.isFinite(n) ? n.toFixed(2) : "—");
+  const onStats = (json: string) => {
+    let s: WorldStats;
+    try {
+      s = JSON.parse(json) as WorldStats;
+    } catch {
+      return; // "{}" before a sim exists parses to {}, guarded below
+    }
+    if (!s || !Array.isArray(s.biomes)) return;
+    biomesEl.textContent = "";
+
+    const header = document.createElement("div");
+    header.className = "biome-head";
+    header.textContent = `species detected: ${s.species ?? 0}`;
+    biomesEl.appendChild(header);
+
+    for (const b of s.biomes) {
+      const row = document.createElement("div");
+      row.className = "biome-row";
+
+      const sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = BIOME_COLORS[b.kind] ?? "#888";
+      row.appendChild(sw);
+
+      const name = document.createElement("span");
+      name.className = "biome-name";
+      name.textContent = BIOME_NAMES[b.kind] ?? `biome ${b.kind}`;
+      row.appendChild(name);
+
+      const stat = document.createElement("span");
+      stat.className = "biome-stat";
+      stat.textContent =
+        `n=${b.population}  sz ${fmt(b.mean_size)} ` +
+        `sp ${fmt(b.mean_speed)} ef ${fmt(b.mean_efficiency)}`;
+      row.appendChild(stat);
+
+      biomesEl.appendChild(row);
+    }
+    biomesEl.hidden = false;
+  };
+
   // Sim-crash banner: same shape as extinction, with a restart button wired to
   // the current seed so the user can recover instead of reloading the page.
   const showCrash = (message: string) => {
@@ -327,5 +396,5 @@ export function initUI(handlers: UIHandlers) {
     ]);
   };
 
-  return { onFrame, onInspectResult, showExtinct, showCrash, clearBanner: clearBannerImpl };
+  return { onFrame, onStats, onInspectResult, showExtinct, showCrash, clearBanner: clearBannerImpl };
 }
