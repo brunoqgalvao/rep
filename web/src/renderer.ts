@@ -66,6 +66,40 @@ void main() {
   color = vec4(0.35, 0.65, 0.3, 1.0);
 }`;
 
+// Biome background: a full-screen quad whose fragments recover their world
+// position (inverting the creature transform), torus-wrap it, and sample the
+// static biome tile map. Dark-blended so the tint reads but creatures still pop.
+const BG_VERT = `#version 300 es
+layout(location=0) in vec2 a_quad;   // full-screen clip-space quad, -1..1
+uniform vec2 u_cam;
+uniform float u_zoom;
+uniform vec2 u_viewport;
+out highp vec2 v_world;
+void main() {
+  // Invert draw()'s forward map (rel*zoom → px → clip, y flipped) to get the
+  // world position under each fragment. highp so 6k-scale coords stay precise.
+  vec2 px = vec2(a_quad.x * 0.5 * u_viewport.x, -a_quad.y * 0.5 * u_viewport.y);
+  v_world = u_cam + px / u_zoom;
+  gl_Position = vec4(a_quad, 0.0, 1.0);
+}`;
+
+const BG_FRAG = `#version 300 es
+precision highp float;
+in highp vec2 v_world;
+uniform sampler2D u_biome;   // R8, tile kind index in the red channel
+uniform float u_world;
+uniform vec3 u_colors[3];
+out vec4 color;
+void main() {
+  vec2 uv = fract(v_world / u_world);           // torus wrap → [0,1)
+  int idx = int(texture(u_biome, uv).r * 255.0 + 0.5);
+  vec3 biome = u_colors[idx];
+  color = vec4(mix(vec3(0.04, 0.055, 0.071), biome, 0.22), 1.0);
+}`;
+
+// full-screen quad as a triangle strip (non-instanced)
+const QUAD = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
+
 // static creature triangle, pointing +x (heading 0)
 const TRIANGLE = new Float32Array([1.4, 0.0, -1.0, 0.9, -1.0, -0.9]);
 
@@ -113,12 +147,20 @@ export class Renderer {
   private gl: WebGL2RenderingContext;
   private creatureProg: WebGLProgram;
   private foodProg: WebGLProgram;
+  private bgProg: WebGLProgram;
   private creatureVAO: WebGLVertexArrayObject;
   private foodVAO: WebGLVertexArrayObject;
+  private bgVAO: WebGLVertexArrayObject;
   private instanceVBO: WebGLBuffer;
   private foodVBO: WebGLBuffer;
   private cU: Uniforms;
   private fU: Uniforms;
+  private bgU: Uniforms;
+  private bgBiomeLoc: WebGLUniformLocation | null;
+  private bgColorsLoc: WebGLUniformLocation | null;
+  private biomeTex: WebGLTexture | null = null;
+  private biomeColors = new Float32Array(9); // 3 × rgb, uploaded with the map
+  private hasBiome = false;
   private worldSize = 1;
   private width = 1;
   private height = 1;
@@ -131,8 +173,12 @@ export class Renderer {
 
     this.creatureProg = link(gl, CREATURE_VERT, CREATURE_FRAG);
     this.foodProg = link(gl, FOOD_VERT, FOOD_FRAG);
+    this.bgProg = link(gl, BG_VERT, BG_FRAG);
     this.cU = uniforms(gl, this.creatureProg);
     this.fU = uniforms(gl, this.foodProg);
+    this.bgU = uniforms(gl, this.bgProg);
+    this.bgBiomeLoc = gl.getUniformLocation(this.bgProg, "u_biome");
+    this.bgColorsLoc = gl.getUniformLocation(this.bgProg, "u_colors");
 
     // static triangle shared across all creature instances (location 0)
     const triVBO = gl.createBuffer()!;
@@ -175,6 +221,15 @@ export class Renderer {
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 1, gl.FLOAT, false, FOOD_STRIDE, 8);
 
+    // background VAO: static full-screen quad, non-instanced (divisor 0)
+    const quadVBO = gl.createBuffer()!;
+    this.bgVAO = gl.createVertexArray()!;
+    gl.bindVertexArray(this.bgVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, QUAD, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.clearColor(0.039, 0.055, 0.071, 1.0); // #0a0e12
@@ -182,6 +237,24 @@ export class Renderer {
 
   setWorldSize(size: number): void {
     this.worldSize = size;
+  }
+
+  /** Upload the static biome tile map (res×res kind indices) + its 3 display
+   *  colors. Called once per world (init/restart); drawn as the background tint. */
+  setBiomeMap(res: number, tiles: Uint8Array, colors: Float32Array): void {
+    const gl = this.gl;
+    this.biomeColors = colors.slice(0, 9);
+    if (!this.biomeTex) this.biomeTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.biomeTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // tightly packed single-channel rows
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, res, res, 0, gl.RED, gl.UNSIGNED_BYTE, tiles);
+    // NEAREST + no mips: crisp Voronoi tiles, no filtering across kinds.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.hasBiome = true;
   }
 
   resize(cssW: number, cssH: number): void {
@@ -202,6 +275,22 @@ export class Renderer {
     const gl = this.gl;
     const h = readHeader(buf);
     gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // Biome background first (opaque), so food + creatures draw on top. Before a
+    // map has arrived, the clear color alone stands in — no tint, no error.
+    if (this.hasBiome) {
+      gl.useProgram(this.bgProg);
+      gl.bindVertexArray(this.bgVAO);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.biomeTex);
+      gl.uniform1i(this.bgBiomeLoc, 0);
+      gl.uniform3fv(this.bgColorsLoc, this.biomeColors);
+      gl.uniform2f(this.bgU.cam, camera.x, camera.y);
+      gl.uniform1f(this.bgU.zoom, camera.zoom);
+      gl.uniform2f(this.bgU.viewport, this.width, this.height);
+      gl.uniform1f(this.bgU.world, this.worldSize);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
 
     if (h.creatureCount > 0) {
       const view = creatureView(buf, h.creatureCount);
