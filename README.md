@@ -148,9 +148,9 @@ locking in.
 
 This is exactly what the **species count** is built to report honestly: it reads
 **1** for a single morph or a smooth cline (a shifted-but-cohesive population —
-the separation gate refuses to bisect a continuum), and rises to **2** only when
-a real trait-space gap opens. Watching it toggle 1↔2 at 64× *is* the speciation
-signal.
+the separation gate refuses to bisect a continuum), and rises to **2–3** only
+when real trait-space gaps open (late-run trajectories reach 3). Watching it
+toggle **1↔3** at 64× *is* the speciation signal.
 
 **Next lever (deferred).** The strongest remaining knob for robust, locked-in
 speciation is a **border-gradient brain input** (distance/direction to the

@@ -3,6 +3,7 @@ name = "sim-wasm"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+description = "wasm-bindgen shim exposing the sim-core artificial-life engine to the browser"
 
 [lib]
 crate-type = ["cdylib"]

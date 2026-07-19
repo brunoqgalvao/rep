@@ -72,7 +72,12 @@ body {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
+}
+.biome-sub {
+  color: #5a6675;
+  font-size: 10px;
+  margin-bottom: 8px;
 }
 .biome-row {
   display: flex;

@@ -359,8 +359,15 @@ export function initUI(handlers: UIHandlers) {
 
     const header = document.createElement("div");
     header.className = "biome-head";
-    header.textContent = `species detected: ${s.species ?? 0}`;
+    header.textContent = `distinct morphs: ${s.species ?? 0}`;
     biomesEl.appendChild(header);
+
+    // The count is a separation-gated k-means trait-cluster count, not a hard
+    // taxonomic species tally — it legitimately jitters near a split. Say so.
+    const sub = document.createElement("div");
+    sub.className = "biome-sub";
+    sub.textContent = "k-means trait-clusters · 1 = one strategy, rises on a real gap";
+    biomesEl.appendChild(sub);
 
     for (const b of s.biomes) {
       const row = document.createElement("div");
